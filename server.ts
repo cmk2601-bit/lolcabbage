@@ -225,6 +225,10 @@ function cleanupExpiredEntries(): void {
 
 async function startServer() {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    next();
+  });
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {

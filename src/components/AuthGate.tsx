@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
   LogIn,
   LogOut,
   QrCode,
@@ -49,6 +53,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [tab, setTab] = useState<AuthTab>('login');
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const userAgent =
+    typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isInAppBrowser =
+    /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|Discord|DaumApps|wv\)/i.test(
+      userAgent
+    );
+  const isAndroid = /Android/i.test(userAgent);
+  const isIos = /iPhone|iPad|iPod/i.test(userAgent);
+
+  const handleCopyCurrentUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  };
+
+  const handleOpenInChromeAndroid = () => {
+    const url = window.location.href;
+    const stripped = url.replace(/^https?:\/\//i, '');
+    const scheme = url.startsWith('http://') ? 'http' : 'https';
+    window.location.href = `intent://${stripped}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+  };
 
   useEffect(() => {
     if (!isModal || !onClose) return;
@@ -79,13 +110,54 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleGoogleLogin = async () => {
     setErrorMsg('');
     setGoogleLoading(true);
+    const startedAt = Date.now();
     try {
       await onLoginGoogle();
     } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code !== 'auth/popup-closed-by-user') {
+      const code = (err as { code?: string })?.code || '';
+      const elapsed = Date.now() - startedAt;
+      if (code === 'auth/popup-closed-by-user') {
+        if (elapsed < 800) {
+          setErrorMsg(
+            isInAppBrowser
+              ? '인앱 브라우저(카톡·디스코드 등)에서는 Google 로그인 팝업이 자동 차단됩니다. 크롬(Chrome)이나 사파리(Safari)로 열어 로그인해주세요.'
+              : '로그인 창이 즉시 닫혔습니다. 브라우저 팝업 차단을 해제하거나(아이폰: 설정 → Safari → 팝업 차단 끄기) 크롬/사파리에서 다시 시도해주세요.'
+          );
+        }
+      } else if (code === 'auth/popup-blocked') {
         setErrorMsg(
-          'Google 로그인에 실패했습니다. 팝업 차단 설정을 확인한 뒤 다시 시도해주세요.'
+          isIos
+            ? 'Safari 팝업 차단이 켜져 있습니다. [설정 → Safari → 팝업 차단 끄기] 후 다시 시도해주세요. (오류: auth/popup-blocked)'
+            : '브라우저에서 팝업이 차단되었습니다. 주소창의 팝업 차단 허용 후 다시 시도해주세요. (오류: auth/popup-blocked)'
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        const host =
+          typeof window !== 'undefined' ? window.location.hostname : '';
+        setErrorMsg(
+          `현재 주소(${host})가 Firebase 승인 도메인에 등록되어 있지 않습니다. Firebase Console → Authentication → Settings → Authorized domains에 이 도메인을 추가해주세요. (오류: auth/unauthorized-domain)`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setErrorMsg(
+          'Firebase Console → Authentication → Sign-in method에서 Google 로그인이 활성화되어 있지 않습니다. (오류: auth/operation-not-allowed)'
+        );
+      } else if (code === 'auth/cancelled-popup-request') {
+        setErrorMsg(
+          '이전 로그인 창 요청이 남아 있습니다. 잠시 후 버튼을 한 번만 눌러 다시 시도해주세요. (오류: auth/cancelled-popup-request)'
+        );
+      } else if (code === 'auth/web-storage-unsupported') {
+        setErrorMsg(
+          '브라우저 쿠키 또는 저장소가 차단되어 있습니다. 시크릿 모드를 끄거나 쿠키를 허용해주세요. (오류: auth/web-storage-unsupported)'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg(
+          '네트워크 연결이 불안정합니다. 인터넷 상태를 확인한 뒤 다시 시도해주세요. (오류: auth/network-request-failed)'
+        );
+      } else {
+        const detail = code || (err instanceof Error ? err.message : 'unknown');
+        setErrorMsg(
+          isInAppBrowser
+            ? `인앱 브라우저에서는 Google 로그인이 차단됩니다. 크롬이나 사파리로 열어 시도해주세요. (오류: ${detail})`
+            : `Google 로그인에 실패했습니다. (오류: ${detail})`
         );
       }
     } finally {
@@ -395,6 +467,47 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         {/* Google Login */}
         <div className="space-y-2.5">
+          {isInAppBrowser && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2 text-xs text-amber-200">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  카톡·디스코드 등 인앱 브라우저에서는 Google 로그인이 차단됩니다.{' '}
+                  <strong>크롬(Chrome)이나 사파리(Safari)</strong>로 열어 로그인해주세요.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isAndroid && (
+                  <button
+                    type="button"
+                    onClick={handleOpenInChromeAndroid}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    크롬으로 열기
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentUrl}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-[#0B0F17] px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-slate-800"
+                >
+                  {copiedUrl ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      링크 복사됨
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      현재 주소 복사
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
             disabled={googleLoading || authFormLoading}

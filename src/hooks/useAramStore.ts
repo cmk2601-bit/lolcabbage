@@ -2331,13 +2331,7 @@ export function useAramStore() {
 
       const prevSeriesWinner = getSeriesScore(lobby.currentSets).seriesWinner;
       const nextOverlay: SharedOverlay =
-        seriesWinner !== null
-          ? prevSeriesWinner !== seriesWinner
-            ? 'victory'
-            : lobby.activeOverlay
-          : lobby.activeOverlay === 'victory'
-          ? ''
-          : lobby.activeOverlay;
+        lobby.activeOverlay === 'victory' ? '' : lobby.activeOverlay;
 
       const nextDepositStatus =
         seriesWinner === null || seriesWinner !== prevSeriesWinner
@@ -2480,10 +2474,12 @@ export function useAramStore() {
       if (!targetBet) return;
       const signedInUid = auth.currentUser?.uid ?? '';
       const requester = playerMap.get(targetBet.requesterId);
+      const targetPlayer = playerMap.get(playerId);
       const canManageAcceptors =
         !signedInUid ||
         targetBet.requesterId === signedInUid ||
         Boolean(requester?.isGuest) ||
+        Boolean(targetPlayer?.isGuest) ||
         isAdminActive;
       if (signedInUid && playerId !== signedInUid && !canManageAcceptors) return;
 

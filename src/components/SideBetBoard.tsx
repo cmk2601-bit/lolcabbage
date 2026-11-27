@@ -7,6 +7,7 @@ import {
   Trash2,
   Trophy,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { Player, SideBet } from '../types/aram';
 import {
@@ -115,27 +116,28 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
 
   return (
     <section className="rounded-xl border border-slate-800/90 bg-[#111827] overflow-hidden">
-      <div className="border-b border-slate-800/80 px-5 py-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold text-slate-100">
-              사이드 게임 신청 및 수락 현황표
+      {/* Header & Application Form */}
+      <div className="border-b border-slate-800/80 px-3.5 py-3.5 sm:px-5 sm:py-4 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-100">
+              사이드 게임
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 leading-relaxed">
               {!teamsReady
-                ? '1팀과 2팀에 각각 최소 1명 이상 배정되면 사이드 게임을 신청할 수 있습니다.'
-                : '신청자가 올리면 반대팀이 먼저 수락을 누르고, 신청자가 최종 상대를 복수 선택해 확정합니다. 승패는 3판 2선승 종료 시 자동으로 정해집니다.'}
+                ? '1팀과 2팀에 각각 최소 1명 이상 배정되면 사이드 게임을 올릴 수 있습니다.'
+                : '① 신청자가 올림 → ② 수락할 반대팀이 명단 올림 → ③ 신청자가 최종 수락 (승패는 경기 종료 시 자동 반영)'}
             </p>
           </div>
 
-          <div className="font-mono text-xs text-slate-400 tabular-nums whitespace-nowrap">
-            신청 {sideBets.length}건 · 최종 확정 {confirmedBetCount}건
+          <div className="font-mono text-[11px] sm:text-xs text-slate-400 tabular-nums whitespace-nowrap">
+            신청 {sideBets.length}건 · 확정 {confirmedBetCount}건
           </div>
         </div>
 
-        {/* Application Form */}
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+        {/* Step 1: Requester Posts Side Game */}
+        <form onSubmit={handleSubmit} className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:gap-3 items-end">
             <div className="sm:col-span-4">
               <label
                 htmlFor="sidebet-requester"
@@ -148,7 +150,7 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
                 disabled={!canApply}
                 value={requesterId}
                 onChange={(e) => setRequesterId(e.target.value)}
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none disabled:opacity-40"
+                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F17] px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-slate-100 focus:border-amber-500 focus:outline-none disabled:opacity-40"
               >
                 {!teamsReady && <option value="">팀 배정 후 신청 가능</option>}
                 {team1Players.length > 0 && (
@@ -179,7 +181,7 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
                 htmlFor="sidebet-cost"
                 className="mb-1 block text-xs font-medium text-slate-300"
               >
-                1인당 사이드 비용 (Point 단위 자유 입력)
+                1인당 사이드 비용 (Point)
               </label>
               <div className="relative">
                 <input
@@ -190,7 +192,7 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
                   value={cost}
                   onChange={(e) => setCost(e.target.value)}
                   placeholder="예: 1, 3, 5, 10"
-                  className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F17] py-2 pl-3 pr-14 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none disabled:opacity-40"
+                  className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F17] py-2.5 sm:py-2 pl-3 pr-14 font-mono text-sm sm:text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none disabled:opacity-40"
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-amber-300">
                   Point
@@ -202,22 +204,52 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
               <button
                 type="submit"
                 disabled={!canApply || !requesterId || !cost.trim()}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2.5 sm:py-2 text-sm sm:text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
               >
-                <Plus className="h-3.5 w-3.5" />
-                사이드 신청
+                <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                사이드 올리기
               </button>
             </div>
+          </div>
+
+          {/* Quick Point Presets (1만원 / 3만원 / 5만원 / 10만원) */}
+          <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
+            <span className="hidden sm:inline text-[11px] text-slate-500 mr-0.5">
+              빠른 선택
+            </span>
+            {[
+              ['1', '1만원'],
+              ['3', '3만원'],
+              ['5', '5만원'],
+              ['10', '10만원'],
+            ].map(([val, label]) => {
+              const active = cost.replace(/,/g, '').trim() === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  disabled={!canApply}
+                  onClick={() => setCost(val)}
+                  className={`rounded-lg border px-2.5 py-2 sm:py-1 text-xs sm:text-[11px] font-semibold transition-colors disabled:opacity-40 whitespace-nowrap ${
+                    active
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                      : 'border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700 hover:text-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
         </form>
 
         {/* Per-Requester Total Summary */}
         {requesterSummaryList.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800/80 bg-[#0B0F17]/75 px-3.5 py-2.5 text-xs">
-            <span className="font-semibold text-slate-400 shrink-0">
-              신청자별 토탈
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 rounded-lg border border-slate-800/80 bg-[#0B0F17]/75 px-3 py-2.5 sm:px-3.5 text-xs">
+            <span className="font-semibold text-slate-400 shrink-0 text-[11px] sm:text-xs">
+              신청자별 확정 토탈
             </span>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2">
               {requesterSummaryList.map(([reqId, info]) => {
                 const p = playerMap.get(reqId);
                 const label = p
@@ -226,22 +258,24 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
                 return (
                   <span
                     key={reqId}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#111827] px-2.5 py-1 font-mono tabular-nums"
+                    className="inline-flex items-center justify-between sm:justify-start gap-1.5 rounded-md border border-slate-700/80 bg-[#111827] px-2.5 py-1.5 sm:py-1 font-mono text-xs tabular-nums"
                   >
-                    <span
-                      className={`font-semibold ${
-                        info.requesterTeam === 1
-                          ? 'text-sky-400'
-                          : 'text-rose-400'
-                      }`}
-                    >
-                      {info.requesterTeam}팀
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`font-semibold shrink-0 ${
+                          info.requesterTeam === 1
+                            ? 'text-sky-400'
+                            : 'text-rose-400'
+                        }`}
+                      >
+                        {info.requesterTeam}팀
+                      </span>
+                      <span className="font-sans font-medium text-slate-100 truncate">
+                        {label}
+                      </span>
                     </span>
-                    <span className="font-sans font-medium text-slate-100">
-                      {label}
-                    </span>
-                    <span className="font-bold text-amber-300">
-                      토탈 {info.totalPoints.toLocaleString('ko-KR')} Point
+                    <span className="font-bold text-amber-300 shrink-0">
+                      {info.totalPoints.toLocaleString('ko-KR')} P
                     </span>
                   </span>
                 );
@@ -251,322 +285,434 @@ export const SideBetBoard: React.FC<SideBetBoardProps> = ({
         )}
       </div>
 
-      {/* Side Game Table */}
-      <div className="overflow-x-auto">
-        {sideBets.length === 0 ? (
-          <div className="px-5 py-8 text-center text-xs text-slate-500">
-            등록된 사이드 게임이 없습니다. 위에서 사이드 비용(Point)을 입력해
-            신청하세요.
-          </div>
-        ) : (
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-slate-800 bg-[#0B0F17]/60 text-xs font-medium text-slate-400">
-                <th className="py-2.5 pl-5 pr-3 whitespace-nowrap">상태</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">
-                  신청자 (신청자 토탈)
-                </th>
-                <th className="py-2.5 px-3 whitespace-nowrap">
-                  1인당 / 항목 토탈
-                </th>
-                <th className="py-2.5 px-3 whitespace-nowrap">
-                  수락자 (반대팀 수락 → 신청자 복수 확정)
-                </th>
-                <th className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">
-                  자동 승패
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 text-xs">
-              {sideBets.map((bet) => {
-                const req = playerMap.get(bet.requesterId);
-                const reqTotalInfo = requesterTotals.get(bet.requesterId);
-                const validSelectedIds = bet.selectedAcceptorIds.filter((id) =>
-                  bet.acceptorIds.includes(id)
-                );
-                const appliedCount = bet.acceptorIds.length;
-                const confirmedCount = validSelectedIds.length;
-                const isConfirmed = confirmedCount > 0;
-                const isOpposingSelf =
-                  Boolean(currentUid) &&
-                  selfTeam !== null &&
-                  selfTeam === bet.acceptorTeam &&
-                  bet.requesterId !== currentUid;
-                const selfAlreadyAccepted =
-                  Boolean(currentUid) && bet.acceptorIds.includes(currentUid);
-                const opposingPlayers =
-                  bet.acceptorTeam === 1 ? team1Players : team2Players;
+      {/* Vertical Card List for ALL screen sizes (zero horizontal scrolling anywhere) */}
+      {sideBets.length === 0 ? (
+        <div className="px-4 py-8 text-center text-xs text-slate-500">
+          등록된 사이드 게임이 없습니다. 위에서 신청자와 비용(Point)을 입력해
+          올려두세요.
+        </div>
+      ) : (
+        <div className="p-3 sm:p-4 space-y-3">
+          {sideBets.map((bet) => {
+            const req = playerMap.get(bet.requesterId);
+            const reqTotalInfo = requesterTotals.get(bet.requesterId);
+            const validSelectedIds = bet.selectedAcceptorIds.filter((id) =>
+              bet.acceptorIds.includes(id)
+            );
+            const appliedCount = bet.acceptorIds.length;
+            const confirmedCount = validSelectedIds.length;
+            const isConfirmed = confirmedCount > 0;
+            const isOpposingSelf =
+              Boolean(currentUid) &&
+              selfTeam !== null &&
+              selfTeam === bet.acceptorTeam &&
+              bet.requesterId !== currentUid;
+            const selfAlreadyListed =
+              Boolean(currentUid) && bet.acceptorIds.includes(currentUid);
+            const opposingPlayers =
+              bet.acceptorTeam === 1 ? team1Players : team2Players;
 
-                const canSelectAcceptor =
-                  isOpenVisitor ||
-                  bet.requesterId === currentUid ||
-                  Boolean(req?.isGuest) ||
-                  isAdminActive;
+            const canSelectAcceptor =
+              isOpenVisitor ||
+              bet.requesterId === currentUid ||
+              Boolean(req?.isGuest) ||
+              isAdminActive;
 
-                const canDeleteBet =
-                  isOpenVisitor ||
-                  bet.requesterId === currentUid ||
-                  Boolean(req?.isGuest) ||
-                  isAdminActive;
+            const canToggleAnyOpposing =
+              isOpenVisitor ||
+              bet.requesterId === currentUid ||
+              Boolean(req?.isGuest) ||
+              isAdminActive;
 
-                const rowTotalLabel =
-                  confirmedCount >= 2
-                    ? formatTotalSideCostPoint(bet.cost, confirmedCount)
-                    : null;
+            const guestOpposingPlayers = opposingPlayers.filter(
+              (op) => op.isGuest
+            );
 
-                return (
-                  <tr
-                    key={bet.id}
-                    className="transition-colors hover:bg-slate-800/30"
-                  >
-                    <td className="py-3 pl-5 pr-3 whitespace-nowrap align-middle">
-                      {bet.winnerSide ? (
-                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
-                          <Trophy className="h-3.5 w-3.5 text-amber-400" />
-                          {bet.winnerSide === 'requester'
-                            ? '신청자 승'
-                            : '수락자 승'}
+            const canDeleteBet =
+              isOpenVisitor ||
+              bet.requesterId === currentUid ||
+              Boolean(req?.isGuest) ||
+              isAdminActive;
+
+            const rowTotalLabel =
+              confirmedCount >= 2
+                ? formatTotalSideCostPoint(bet.cost, confirmedCount)
+                : null;
+
+            return (
+              <div
+                key={bet.id}
+                className="rounded-xl border border-slate-800/90 bg-[#0B0F17]/75 overflow-hidden"
+              >
+                {/* Card Top: Vertical Requester Summary on Mobile -> Compact Row on sm+ */}
+                <div className="border-b border-slate-800/80 bg-[#111827]/70 px-3.5 py-3 space-y-2.5 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
+                  {/* Mobile top meta row (status + delete) & Requester identity stacked cleanly */}
+                  <div className="space-y-2 sm:space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold shrink-0 ${
+                            bet.requesterTeam === 1
+                              ? 'border-sky-500/40 bg-sky-500/12 text-sky-300'
+                              : 'border-rose-500/40 bg-rose-500/12 text-rose-300'
+                          }`}
+                        >
+                          {bet.requesterTeam}팀 신청자
                         </span>
-                      ) : isConfirmed ? (
-                        <span className="inline-flex items-center gap-1 font-medium text-emerald-400 font-mono tabular-nums">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {confirmedCount}명 최종 수락
-                        </span>
-                      ) : appliedCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 font-medium text-sky-300 font-mono tabular-nums">
-                          <Clock className="h-3.5 w-3.5" />
-                          신청자 확인 대기 ({appliedCount}명)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 font-medium text-amber-400">
-                          <Clock className="h-3.5 w-3.5" />
-                          반대팀 수락 대기
-                        </span>
-                      )}
-                    </td>
 
-                    <td className="py-3 px-3 whitespace-nowrap align-middle">
-                      <div className="flex flex-col gap-1">
-                        <div>
+                        {bet.winnerSide ? (
                           <span
-                            className={`mr-1.5 font-mono font-semibold ${
-                              bet.requesterTeam === 1
-                                ? 'text-sky-400'
-                                : 'text-rose-400'
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${
+                              bet.winnerSide === 'requester'
+                                ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                             }`}
                           >
-                            {bet.requesterTeam}팀
+                            <Trophy className="h-3 w-3 text-amber-400" />
+                            {bet.winnerSide === 'requester'
+                              ? '신청자 승'
+                              : '수락자 승'}
                           </span>
-                          <span className="font-medium text-slate-100">
-                            {req
-                              ? formatPlayerDisplayName(req.name, req.nickname)
-                              : '미배정'}
+                        ) : isConfirmed ? (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300 tabular-nums whitespace-nowrap">
+                            <CheckCircle2 className="h-3 w-3" />
+                            {confirmedCount}명 수락 완료
                           </span>
-                        </div>
-                        {reqTotalInfo && reqTotalInfo.totalPoints > 0 && (
-                          <span className="inline-flex w-fit items-center rounded border border-amber-500/40 bg-amber-500/12 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
-                            신청자 토탈{' '}
-                            {reqTotalInfo.totalPoints.toLocaleString('ko-KR')}{' '}
-                            Point
+                        ) : appliedCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-300 tabular-nums whitespace-nowrap">
+                            <Clock className="h-3 w-3" />
+                            수락 대기 ({appliedCount}명)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300 whitespace-nowrap">
+                            <Clock className="h-3 w-3" />
+                            명단 대기 중
                           </span>
                         )}
                       </div>
-                    </td>
 
-                    <td className="py-3 px-3 font-mono tabular-nums whitespace-nowrap align-middle">
-                      <div className="flex flex-col gap-1">
-                        <span className="font-semibold text-amber-300">
-                          {formatSideCostPoint(bet.cost)}
-                          {confirmedCount >= 2 && (
-                            <span className="ml-1 text-[11px] font-normal text-slate-400">
-                              (1인당)
-                            </span>
-                          )}
+                      {canDeleteBet && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSideBet(bet.id)}
+                          className="sm:hidden rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400 shrink-0"
+                          title="사이드 게임 삭제"
+                          aria-label="사이드 게임 삭제"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                      <span className="text-base sm:text-sm font-bold text-slate-100 truncate">
+                        {req
+                          ? formatPlayerDisplayName(req.name, req.nickname)
+                          : '미배정'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums sm:hidden">
+                        <span className="font-extrabold text-amber-300">
+                          1인당 {formatSideCostPoint(bet.cost)}
                         </span>
                         {rowTotalLabel && (
                           <span className="text-[11px] font-semibold text-amber-200/90">
-                            항목 {rowTotalLabel}{' '}
-                            <span className="font-normal text-slate-400">
-                              (×{confirmedCount}명)
-                            </span>
+                            · 총 {rowTotalLabel} (×{confirmedCount}명)
                           </span>
                         )}
+                        {!rowTotalLabel &&
+                          reqTotalInfo &&
+                          reqTotalInfo.totalPoints > 0 && (
+                            <span className="text-[11px] text-slate-400">
+                              · 신청자 토탈{' '}
+                              {reqTotalInfo.totalPoints.toLocaleString('ko-KR')}{' '}
+                              P
+                            </span>
+                          )}
                       </div>
-                    </td>
+                    </div>
+                  </div>
 
-                    <td className="py-3 px-3 align-middle">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {/* Step 1: Opposing team player clicks 수락 / 수락 취소 */}
+                  {/* Desktop right cost + delete */}
+                  <div className="hidden sm:flex items-center gap-2 shrink-0">
+                    <div className="text-right font-mono tabular-nums">
+                      <span className="text-sm font-extrabold text-amber-300">
+                        {formatSideCostPoint(bet.cost)}
+                      </span>
+                      {rowTotalLabel ? (
+                        <span className="block text-[10px] font-semibold text-amber-200/85">
+                          총 {rowTotalLabel} (×{confirmedCount}명)
+                        </span>
+                      ) : reqTotalInfo && reqTotalInfo.totalPoints > 0 ? (
+                        <span className="block text-[10px] text-slate-400">
+                          신청자 토탈{' '}
+                          {reqTotalInfo.totalPoints.toLocaleString('ko-KR')} P
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {canDeleteBet && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSideBet(bet.id)}
+                        className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400"
+                        title="사이드 게임 삭제"
+                        aria-label="사이드 게임 삭제"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Body: Clear Vertical Step 1 (명단 올리기) -> Step 2 (신청자 수락) */}
+                <div className="p-3.5 space-y-3.5">
+                  {/* Step 1: Opposing team puts their name on requester's list (Vertical rows on mobile) */}
+                  <div className="space-y-2">
+                    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                        <UserPlus className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                        <span>
+                          1.{' '}
+                          <span
+                            className={
+                              bet.acceptorTeam === 1
+                                ? 'text-sky-400'
+                                : 'text-rose-400'
+                            }
+                          >
+                            {bet.acceptorTeam}팀
+                          </span>{' '}
+                          명단 올리기
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {canToggleAnyOpposing
+                          ? '수락할 사람 이름을 눌러 명단에 올리세요'
+                          : isOpposingSelf
+                          ? '수락 의사가 있으면 명단에 올리세요'
+                          : '반대팀 참여자가 명단을 올립니다'}
+                      </span>
+                    </div>
+
+                    {canToggleAnyOpposing ? (
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
+                        {opposingPlayers.map((op) => {
+                          const isListed = bet.acceptorIds.includes(op.id);
+                          return (
+                            <button
+                              key={op.id}
+                              type="button"
+                              onClick={() =>
+                                onToggleSideBetAcceptor(bet.id, op.id)
+                              }
+                              className={`flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 rounded-lg border px-3 py-2 sm:px-2.5 sm:py-1.5 text-xs font-semibold transition-colors ${
+                                isListed
+                                  ? 'border-emerald-500/60 bg-emerald-500/18 text-emerald-200'
+                                  : 'border-slate-700/90 bg-[#111827] text-slate-200 hover:border-emerald-500/50 hover:text-emerald-200'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                {isListed ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+                                ) : (
+                                  <Plus className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {formatPlayerDisplayName(
+                                    op.name,
+                                    op.nickname
+                                  )}
+                                </span>
+                              </span>
+                              <span
+                                className={`sm:hidden text-[11px] font-bold shrink-0 ${
+                                  isListed
+                                    ? 'text-emerald-300'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {isListed ? '명단 올라감' : '명단 올리기'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
                         {isOpposingSelf && (
                           <button
                             type="button"
                             onClick={() =>
                               onToggleSideBetAcceptor(bet.id, currentUid)
                             }
-                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                              selfAlreadyAccepted
-                                ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                                : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                            className={`inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2.5 sm:py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                              selfAlreadyListed
+                                ? 'border-rose-500/45 bg-rose-500/12 text-rose-300 hover:bg-rose-500/20'
+                                : 'border-emerald-500/55 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                             }`}
                           >
-                            {selfAlreadyAccepted ? '수락 취소' : '수락'}
+                            {selfAlreadyListed ? (
+                              '내 이름 명단에서 내리기'
+                            ) : (
+                              <>
+                                <UserPlus className="h-3.5 w-3.5" />
+                                명단에 내 이름 올리기
+                              </>
+                            )}
                           </button>
                         )}
-
-                        {/* Open visitor / Admin selector to toggle opposing-team acceptors without requiring login */}
-                        {(isOpenVisitor || isAdminActive) &&
-                          opposingPlayers.length > 0 && (
-                            <select
-                              aria-label={`${bet.acceptorTeam}팀 수락자 토글`}
-                              value=""
-                              onChange={(e) => {
-                                const pid = e.target.value;
-                                if (pid) {
-                                  onToggleSideBetAcceptor(bet.id, pid);
-                                }
-                              }}
-                              className="rounded-md border border-emerald-500/40 bg-[#0B0F17] px-2 py-1 text-[11px] font-medium text-emerald-300 focus:border-amber-500 focus:outline-none"
+                        {guestOpposingPlayers.map((op) => {
+                          const isListed = bet.acceptorIds.includes(op.id);
+                          return (
+                            <button
+                              key={op.id}
+                              type="button"
+                              onClick={() =>
+                                onToggleSideBetAcceptor(bet.id, op.id)
+                              }
+                              className={`flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 rounded-lg border px-3 py-2 sm:px-2.5 sm:py-1.5 text-xs font-semibold transition-colors ${
+                                isListed
+                                  ? 'border-emerald-500/60 bg-emerald-500/18 text-emerald-200'
+                                  : 'border-slate-700/90 bg-[#111827] text-slate-200 hover:border-emerald-500/50 hover:text-emerald-200'
+                              }`}
                             >
-                              <option value="">
-                                {bet.acceptorTeam}팀 수락 추가/취소
-                              </option>
-                              {opposingPlayers.map((op) => {
-                                const accepted = bet.acceptorIds.includes(op.id);
-                                return (
-                                  <option key={op.id} value={op.id}>
-                                    {accepted ? '✓ ' : '+ '}
-                                    {formatPlayerDisplayName(
-                                      op.name,
-                                      op.nickname
-                                    )}
-                                    {accepted ? ' (취소)' : ' (수락)'}
-                                  </option>
-                                );
-                              })}
-                            </select>
-                          )}
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                {isListed ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+                                ) : (
+                                  <Plus className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {formatPlayerDisplayName(
+                                    op.name,
+                                    op.nickname
+                                  )}
+                                </span>
+                              </span>
+                              <span
+                                className={`sm:hidden text-[11px] font-bold shrink-0 ${
+                                  isListed
+                                    ? 'text-emerald-300'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {isListed ? '명단 올라감' : '명단 올리기'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
-                        {/* Step 2: List of opposing players who clicked 수락 -> Requester clicks to confirm multiple */}
-                        {bet.acceptorIds.length === 0 ? (
-                          <span className="text-slate-500">
-                            {bet.acceptorTeam}팀 수락 대기중
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {bet.acceptorIds.map((aid) => {
-                              const acc = playerMap.get(aid);
-                              const accLabel = acc
-                                ? formatPlayerDisplayName(
-                                    acc.name,
-                                    acc.nickname
-                                  )
-                                : '수락자';
-                              const isChosen = validSelectedIds.includes(aid);
+                  {/* Step 2: Requester sees the list and presses 수락 (Vertical card per acceptor on mobile) */}
+                  <div className="border-t border-slate-800/70 pt-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                        <UserCheck className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                        <span>
+                          2. 신청자 수락 ({confirmedCount}/{appliedCount}명 확정)
+                        </span>
+                      </span>
+                      {bet.winnerSide && (
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          경기 결과 자동 반영됨
+                        </span>
+                      )}
+                    </div>
 
-                              return canSelectAcceptor ? (
+                    {bet.acceptorIds.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-slate-800 bg-[#111827]/50 px-3 py-2.5 text-center text-xs text-slate-500">
+                        아직 명단에 올라온 {bet.acceptorTeam}팀 인원이 없습니다.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {bet.acceptorIds.map((aid) => {
+                          const acc = playerMap.get(aid);
+                          const accLabel = acc
+                            ? formatPlayerDisplayName(acc.name, acc.nickname)
+                            : '수락자';
+                          const isChosen = validSelectedIds.includes(aid);
+
+                          return (
+                            <div
+                              key={aid}
+                              className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border px-3 py-2.5 sm:py-2 transition-colors ${
+                                isChosen
+                                  ? 'border-amber-400/60 bg-amber-500/12'
+                                  : 'border-slate-800 bg-[#111827]/80'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`font-mono text-[11px] font-bold shrink-0 ${
+                                      bet.acceptorTeam === 1
+                                        ? 'text-sky-400'
+                                        : 'text-rose-400'
+                                    }`}
+                                  >
+                                    {bet.acceptorTeam}팀
+                                  </span>
+                                  <span className="text-sm font-semibold text-slate-100 truncate">
+                                    {accLabel}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                                    isChosen
+                                      ? 'text-amber-300'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  {isChosen ? '수락됨' : '대기중'}
+                                </span>
+                              </div>
+
+                              {canSelectAcceptor ? (
                                 <button
-                                  key={aid}
                                   type="button"
                                   onClick={() =>
                                     onToggleSelectSideBetAcceptor(bet.id, aid)
                                   }
-                                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition-colors whitespace-nowrap ${
+                                  className={`inline-flex w-full sm:w-auto items-center justify-center gap-1 rounded-lg border px-3.5 py-2 sm:py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                                     isChosen
-                                      ? 'border-amber-400/80 bg-amber-500/20 text-amber-200 font-semibold'
-                                      : 'border-emerald-500/45 bg-emerald-500/10 text-emerald-200 hover:border-amber-400/70 hover:bg-amber-500/15'
+                                      ? 'border-amber-400/70 bg-amber-500 text-slate-950 hover:bg-amber-400'
+                                      : 'border-emerald-500/55 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                                   }`}
-                                  title={
-                                    isChosen
-                                      ? '클릭하여 최종 수락 해제'
-                                      : '클릭하여 신청자 최종 수락 (복수 선택 가능)'
-                                  }
                                 >
                                   {isChosen ? (
-                                    <UserCheck className="h-3 w-3 text-amber-300 shrink-0" />
+                                    <>
+                                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                                      수락 완료
+                                    </>
                                   ) : (
-                                    <Check className="h-3 w-3 text-emerald-400 shrink-0" />
+                                    '수락'
                                   )}
-                                  <span>{accLabel}</span>
-                                  <span
-                                    className={`text-[10px] ${
-                                      isChosen
-                                        ? 'text-amber-300'
-                                        : 'text-emerald-300'
-                                    }`}
-                                  >
-                                    {isChosen ? '확정' : '수락하기'}
-                                  </span>
                                 </button>
                               ) : (
                                 <span
-                                  key={aid}
-                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs whitespace-nowrap ${
+                                  className={`inline-flex w-full sm:w-auto items-center justify-center rounded-md border px-2.5 py-1.5 sm:py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                                     isChosen
-                                      ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 font-semibold'
-                                      : 'border-slate-700 bg-[#0B0F17] text-slate-300'
+                                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                                      : 'border-slate-700 bg-[#0B0F17] text-slate-400'
                                   }`}
                                 >
-                                  {isChosen ? (
-                                    <UserCheck className="h-3 w-3 text-amber-300 shrink-0" />
-                                  ) : (
-                                    <Check className="h-3 w-3 text-emerald-400 shrink-0" />
-                                  )}
-                                  <span>{accLabel}</span>
-                                  <span
-                                    className={`text-[10px] ${
-                                      isChosen
-                                        ? 'text-amber-300'
-                                        : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {isChosen ? '최종 수락' : '대기중'}
-                                  </span>
+                                  {isChosen ? '최종 수락됨' : '신청자 확인중'}
                                 </span>
-                              );
-                            })}
-                          </div>
-                        )}
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                    </td>
-
-                    <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap align-middle">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        {bet.winnerSide ? (
-                          <span
-                            className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                              bet.winnerSide === 'requester'
-                                ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                                : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                            }`}
-                          >
-                            {bet.winnerSide === 'requester'
-                              ? '신청자 승 (자동)'
-                              : '수락자 승 (자동)'}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-500">
-                            {isConfirmed ? '경기 종료 시 자동' : '확정 대기'}
-                          </span>
-                        )}
-                        {canDeleteBet && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteSideBet(bet.id)}
-                            className="rounded p-1 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400"
-                            title="사이드 게임 삭제"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 };

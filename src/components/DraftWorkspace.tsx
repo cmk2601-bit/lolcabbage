@@ -421,12 +421,17 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
   const isRpsPending =
     bothCaptainsAssigned && draftModeConfirmed && rpsWinnerTeam === 0;
 
-  // All shared modals/overlays are driven directly by Firestore activeOverlay so every participant sees the exact same screen in real time
+  // Shared draft modals (mode & rps) are synced via Firestore activeOverlay; Victory screen is local-only per user
   const modeModalOpen = activeOverlay === 'mode' && isModeSelectPending;
   const rpsModalOpen =
     activeOverlay === 'rps' && bothCaptainsAssigned && draftModeConfirmed;
-  const victoryModalOpen =
-    activeOverlay === 'victory' && seriesWinner !== null;
+  const [victoryModalOpen, setVictoryModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (seriesWinner === null) {
+      setVictoryModalOpen(false);
+    }
+  }, [seriesWinner]);
 
   const canPlaceTopCaptainTeam1 =
     !uiDraftLocked && !isMatchFinished && team1Players.length === 0;
@@ -1247,7 +1252,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => onSetActiveOverlay('victory')}
+                onClick={() => setVictoryModalOpen(true)}
                 className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/25 whitespace-nowrap shrink-0"
               >
                 승리 화면 보기
@@ -1273,10 +1278,16 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
 
       {/* Below Main Game:
           Desktop (lg): Left col = 참여자/대기자/게스트/바로가기 (col 1, row-span-2), Right col = 1·2팀+세트/입금 (col 2, row 1) + 사이드 배팅 (col 2, row 2)
-          Mobile (<lg): order-1 = 1·2팀+세트/입금 -> order-2 = 참여자/대기자/게스트 -> order-3 = 사이드 배팅 */}
+          Mobile (<lg):
+            - 세트 진행 전/중: order-1 = 1·2팀+세트 -> order-2 = 참여자/대기자/게스트 -> order-3 = 사이드 배팅
+            - 세트 종료 후: order-1 = 1·2팀+세트+입금체크 -> order-2 = 사이드 배팅(수락표) -> order-3 = 참여자/대기자/게스트 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] items-start">
-        {/* Left Column on desktop / Middle on mobile: 참여자 명단 -> 대기자 명단 -> 게스트 인원 추가 */}
-        <div className="space-y-5 min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1 lg:row-span-2">
+        {/* Left Column on desktop / Mobile order switches below SideBetBoard once sets finish */}
+        <div
+          className={`space-y-5 min-w-0 lg:order-none lg:col-start-1 lg:row-start-1 lg:row-span-2 ${
+            seriesWinner !== null ? 'order-3' : 'order-2'
+          }`}
+        >
           {/* Participant Pool Card (참여자 명단) */}
           <section
             onDragOver={(e) => handleZoneDragOver(e, 'participants')}
@@ -2140,41 +2151,93 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
             return null;
           })()}
 
-          {/* Compact Vertical Set Winner Input (1세트 -> 2세트 -> 3세트) & Compact Deposit Check-off Side-by-Side */}
-          {(isMatchActive || seriesWinner !== null) && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 items-start">
-              {/* Compact Vertical Set Results (1세트 아래 2세트 아래 3세트) */}
+          {/* Active: Full-width spacious Set Winner Input | Finished: Compact vertical Set Record (1->2->3) + Roomier Deposit Check-off Side-by-Side */}
+          {(isMatchActive || seriesWinner !== null) && (() => {
+            const isCompactFinished = seriesWinner !== null;
+            return (
+            <div
+              className={`grid grid-cols-1 gap-4 items-start ${
+                isMatchActive && isCompactFinished
+                  ? 'md:grid-cols-[290px_minmax(0,1fr)]'
+                  : ''
+              }`}
+            >
+              {/* Set Results: Slightly narrowed spacious view during play, compact vertical 1->2->3 beside deposit check once finished */}
               {isMatchActive && (
-                <section className="w-full max-w-md rounded-xl border border-slate-800/90 bg-[#111827] p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-slate-100">
+                <section
+                  className={
+                    isCompactFinished
+                      ? 'w-full md:max-w-[290px] rounded-xl border border-slate-800/90 bg-[#111827] p-3 space-y-2'
+                      : 'w-full max-w-2xl rounded-xl border border-slate-800/90 bg-[#111827] p-5 space-y-3.5'
+                  }
+                >
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 ${
+                      isCompactFinished ? 'pb-2' : 'pb-3'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <h3
+                        className={`font-bold text-slate-100 whitespace-nowrap ${
+                          isCompactFinished ? 'text-xs' : 'text-sm sm:text-base'
+                        }`}
+                      >
                         {isMatchFinished
                           ? '세트 승패 기록'
                           : '세트 승패 입력'}
                       </h3>
                       {activeSetStepIndex !== null && (
-                        <span className="rounded border border-amber-500/40 bg-amber-500/12 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-                          {activeSetStepIndex + 1}세트 차례
+                        <span
+                          className={`rounded border border-amber-500/40 bg-amber-500/12 font-mono font-bold text-amber-300 whitespace-nowrap ${
+                            isCompactFinished
+                              ? 'px-1.5 py-0.5 text-[10px]'
+                              : 'px-2 py-0.5 text-xs'
+                          }`}
+                        >
+                          {isCompactFinished
+                            ? `${activeSetStepIndex + 1}세트`
+                            : `${activeSetStepIndex + 1}세트 차례`}
                         </span>
                       )}
                     </div>
 
                     {canControlMatch ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
-                        <Pencil className="h-3 w-3" />
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium text-emerald-300 whitespace-nowrap ${
+                          isCompactFinished ? 'text-[10px]' : 'text-xs'
+                        }`}
+                      >
+                        <Pencil
+                          className={
+                            isCompactFinished ? 'h-2.5 w-2.5' : 'h-3.5 w-3.5'
+                          }
+                        />
                         수정 가능
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                        <Lock className="h-3 w-3 text-amber-400" />
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium text-slate-400 whitespace-nowrap ${
+                          isCompactFinished ? 'text-[10px]' : 'text-xs'
+                        }`}
+                      >
+                        <Lock
+                          className={`text-amber-400 ${
+                            isCompactFinished ? 'h-2.5 w-2.5' : 'h-3.5 w-3.5'
+                          }`}
+                        />
                         참여자 전용
                       </span>
                     )}
                   </div>
 
-                  {/* Vertical 1세트 -> 2세트 -> 3세트 Stack */}
-                  <div className="flex flex-col gap-2.5">
+                  {/* Spacious 3-col cards during active match -> Compact vertical 1->2->3 stack when finished */}
+                  <div
+                    className={
+                      isCompactFinished
+                        ? 'flex flex-col gap-1.5'
+                        : 'grid grid-cols-1 gap-3 sm:grid-cols-3'
+                    }
+                  >
                     {([0, 1, 2] as Array<0 | 1 | 2>).map((idx) => {
                       const winner = currentSets[idx];
                       const set3Closed = idx === 2 && is2to0Series;
@@ -2197,73 +2260,144 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                         !isUnlocked ||
                         (set3Closed && !isAdminActive);
 
+                      if (isCompactFinished) {
+                        return (
+                          <div
+                            key={idx}
+                            className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                              winner === 1
+                                ? 'border-sky-500/45 bg-sky-500/10'
+                                : winner === 2
+                                ? 'border-rose-500/45 bg-rose-500/10'
+                                : isCurrentStep
+                                ? 'border-amber-500/50 bg-amber-500/8 ring-1 ring-amber-400/25'
+                                : 'border-slate-800 bg-[#0B0F17]/75'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-mono text-[11px] font-bold text-slate-200 whitespace-nowrap">
+                                  {idx + 1}세트
+                                </span>
+                                <span
+                                  className={`text-[10px] font-semibold truncate ${
+                                    winner === 1
+                                      ? 'text-sky-300'
+                                      : winner === 2
+                                      ? 'text-rose-300'
+                                      : isCurrentStep
+                                      ? 'text-amber-300'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  {set3Closed
+                                    ? '2:0 종료'
+                                    : winner === 1
+                                    ? '1팀 승'
+                                    : winner === 2
+                                    ? '2팀 승'
+                                    : !isUnlocked
+                                    ? '대기'
+                                    : '선택'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => onRecordSetWinner(idx, 1)}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                    winner === 1
+                                      ? 'bg-sky-500 text-slate-950 shadow-sm'
+                                      : 'border border-slate-700/80 bg-slate-900 text-slate-300 hover:border-sky-500/50 hover:text-sky-300 disabled:cursor-not-allowed disabled:opacity-35'
+                                  }`}
+                                >
+                                  1팀 승
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => onRecordSetWinner(idx, 2)}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                    winner === 2
+                                      ? 'bg-rose-500 text-white shadow-sm'
+                                      : 'border border-slate-700/80 bg-slate-900 text-slate-300 hover:border-rose-500/50 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-35'
+                                  }`}
+                                >
+                                  2팀 승
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
                         <div
                           key={idx}
-                          className={`rounded-lg border px-3 py-2.5 transition-colors ${
+                          className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
                             winner === 1
                               ? 'border-sky-500/45 bg-sky-500/10'
                               : winner === 2
                               ? 'border-rose-500/45 bg-rose-500/10'
                               : isCurrentStep
-                              ? 'border-amber-500/50 bg-amber-500/8 ring-1 ring-amber-400/25'
+                              ? 'border-amber-500/55 bg-amber-500/8 ring-1 ring-amber-400/30'
                               : 'border-slate-800 bg-[#0B0F17]/75'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-mono text-xs font-bold text-slate-200 whitespace-nowrap">
-                                {idx + 1}세트
-                              </span>
-                              <span
-                                className={`text-[11px] font-semibold truncate ${
-                                  winner === 1
-                                    ? 'text-sky-300'
-                                    : winner === 2
-                                    ? 'text-rose-300'
-                                    : isCurrentStep
-                                    ? 'text-amber-300'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {set3Closed
-                                  ? '2:0 종료'
-                                  : winner === 1
-                                  ? '1팀 승리'
+                            <span className="font-mono text-sm font-bold text-slate-100 whitespace-nowrap">
+                              {idx + 1}세트
+                            </span>
+                            <span
+                              className={`text-xs font-semibold truncate ${
+                                winner === 1
+                                  ? 'text-sky-300'
                                   : winner === 2
-                                  ? '2팀 승리'
-                                  : !isUnlocked
-                                  ? '대기'
-                                  : '선택'}
-                              </span>
-                            </div>
+                                  ? 'text-rose-300'
+                                  : isCurrentStep
+                                  ? 'text-amber-300'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              {set3Closed
+                                ? '2:0 종료'
+                                : winner === 1
+                                ? '1팀 승리'
+                                : winner === 2
+                                ? '2팀 승리'
+                                : !isUnlocked
+                                ? '이전 세트 대기'
+                                : '승리 팀 선택'}
+                            </span>
+                          </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={disabled}
-                                onClick={() => onRecordSetWinner(idx, 1)}
-                                className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                                  winner === 1
-                                    ? 'bg-sky-500 text-slate-950 shadow-sm'
-                                    : 'border border-slate-700/80 bg-slate-900 text-slate-300 hover:border-sky-500/50 hover:text-sky-300 disabled:cursor-not-allowed disabled:opacity-35'
-                                }`}
-                              >
-                                1팀 승
-                              </button>
-                              <button
-                                type="button"
-                                disabled={disabled}
-                                onClick={() => onRecordSetWinner(idx, 2)}
-                                className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                                  winner === 2
-                                    ? 'bg-rose-500 text-white shadow-sm'
-                                    : 'border border-slate-700/80 bg-slate-900 text-slate-300 hover:border-rose-500/50 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-35'
-                                }`}
-                              >
-                                2팀 승
-                              </button>
-                            </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => onRecordSetWinner(idx, 1)}
+                              className={`rounded-lg px-3 py-2.5 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
+                                winner === 1
+                                  ? 'bg-sky-500 text-slate-950 shadow-sm'
+                                  : 'border border-slate-700/80 bg-slate-900 text-slate-200 hover:border-sky-500/50 hover:text-sky-300 disabled:cursor-not-allowed disabled:opacity-35'
+                              }`}
+                            >
+                              1팀 승
+                            </button>
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => onRecordSetWinner(idx, 2)}
+                              className={`rounded-lg px-3 py-2.5 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
+                                winner === 2
+                                  ? 'bg-rose-500 text-white shadow-sm'
+                                  : 'border border-slate-700/80 bg-slate-900 text-slate-200 hover:border-rose-500/50 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-35'
+                              }`}
+                            >
+                              2팀 승
+                            </button>
                           </div>
                         </div>
                       );
@@ -2272,7 +2406,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                 </section>
               )}
 
-              {/* Compact Post-match Deposit Check-off (진 팀 -> 이긴 팀) */}
+              {/* Roomier Post-match Deposit Check-off (진 팀 -> 이긴 팀) */}
               {seriesWinner !== null && (() => {
                 const winningSide: TeamSide = seriesWinner;
                 const losingSide: TeamSide = seriesWinner === 1 ? 2 : 1;
@@ -2285,14 +2419,14 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                   losingPlayers.length > 0 && paidCount === losingPlayers.length;
 
                 return (
-                  <section className="w-full max-w-md rounded-xl border border-slate-800/90 bg-[#111827] overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Wallet className="h-4 w-4 text-amber-400 shrink-0" />
-                        <h3 className="text-sm font-bold text-slate-100">
+                  <section className="w-full max-w-2xl rounded-xl border border-slate-800/90 bg-[#111827] overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800/80 px-5 py-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Wallet className="h-4.5 w-4.5 text-amber-400 shrink-0" />
+                        <h3 className="text-sm sm:text-base font-bold text-slate-100">
                           입금 체크
                         </h3>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold">
                           <span
                             className={
                               losingSide === 1 ? 'text-sky-400' : 'text-rose-400'
@@ -2300,7 +2434,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                           >
                             {losingSide}팀
                           </span>
-                          <ArrowRight className="h-3 w-3 text-slate-500" />
+                          <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
                           <span
                             className={
                               winningSide === 1 ? 'text-sky-400' : 'text-rose-400'
@@ -2310,23 +2444,23 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                           </span>
                         </span>
                         {formattedMainStakeShort && (
-                          <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300 tabular-nums">
+                          <span className="rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
                             {formattedMainStakeShort}
                           </span>
                         )}
                       </div>
 
                       <span
-                        className={`font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
+                        className={`font-mono text-xs sm:text-sm font-bold tabular-nums whitespace-nowrap ${
                           allPaid ? 'text-emerald-400' : 'text-amber-300'
                         }`}
                       >
-                        {paidCount}/{losingPlayers.length}명
+                        입금 {paidCount}/{losingPlayers.length}명
                       </span>
                     </div>
 
                     {losingPlayers.length === 0 ? (
-                      <div className="px-4 py-5 text-center text-xs text-slate-500">
+                      <div className="px-5 py-6 text-center text-xs text-slate-500">
                         패배 팀 인원이 없습니다.
                       </div>
                     ) : (
@@ -2341,13 +2475,13 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                           return (
                             <div
                               key={payer.id}
-                              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 transition-colors ${
+                              className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 sm:px-5 py-3 transition-colors ${
                                 isPaid
                                   ? 'bg-emerald-500/6'
                                   : 'hover:bg-slate-800/25'
                               }`}
                             >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                 <button
                                   type="button"
                                   role="checkbox"
@@ -2361,17 +2495,17 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                                       paid: !isPaid,
                                     })
                                   }
-                                  className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors ${
+                                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
                                     isPaid
                                       ? 'border-emerald-400 bg-emerald-500 text-slate-950'
                                       : 'border-slate-600 bg-[#0B0F17] text-transparent hover:border-amber-400'
                                   }`}
                                 >
-                                  <Check className="h-3 w-3 stroke-[3]" />
+                                  <Check className="h-3.5 w-3.5 stroke-[3]" />
                                 </button>
 
                                 <span
-                                  className={`text-xs font-semibold truncate ${
+                                  className={`text-sm font-semibold truncate ${
                                     isPaid
                                       ? 'text-emerald-300'
                                       : 'text-slate-100'
@@ -2384,8 +2518,8 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <ArrowRight className="h-3 w-3 text-slate-500 shrink-0" />
+                              <div className="flex items-center gap-2 shrink-0 ml-auto">
+                                <ArrowRight className="h-3.5 w-3.5 text-slate-500 shrink-0" />
 
                                 <select
                                   aria-label={`${formatPlayerDisplayName(
@@ -2398,13 +2532,13 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                                       toId: e.target.value,
                                     })
                                   }
-                                  className={`max-w-[125px] rounded-md border px-2 py-1 text-[11px] font-medium focus:border-amber-500 focus:outline-none ${
+                                  className={`min-w-[135px] sm:min-w-[165px] max-w-[210px] rounded-md border px-2.5 py-1.5 text-xs font-medium focus:border-amber-500 focus:outline-none ${
                                     isPaid
                                       ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
                                       : 'border-slate-700 bg-[#0B0F17] text-slate-200'
                                   }`}
                                 >
-                                  <option value="">받는 사람</option>
+                                  <option value="">받는 사람 선택</option>
                                   {winningPlayers.map((receiver) => (
                                     <option key={receiver.id} value={receiver.id}>
                                       {formatPlayerDisplayName(
@@ -2422,7 +2556,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                                       paid: !isPaid,
                                     })
                                   }
-                                  className={`inline-flex items-center gap-0.5 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                                  className={`inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                                     isPaid
                                       ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
                                       : 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
@@ -2430,8 +2564,8 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                                 >
                                   {isPaid ? (
                                     <>
-                                      <Check className="h-3 w-3 stroke-[2.5]" />
-                                      완료
+                                      <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                                      입금 완료
                                     </>
                                   ) : (
                                     '미입금'
@@ -2447,11 +2581,16 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                 );
               })()}
             </div>
-          )}
+            );
+          })()}
         </div>
 
-        {/* Right-Bottom on desktop / Below Guest Add on mobile: Side Game Board */}
-        <div className="min-w-0 order-3 lg:order-none lg:col-start-2 lg:row-start-2">
+        {/* Right-Bottom on desktop / Mobile: below Guest Add before match finishes, directly below Deposit Check once sets finish */}
+        <div
+          className={`min-w-0 lg:order-none lg:col-start-2 lg:row-start-2 ${
+            seriesWinner !== null ? 'order-2' : 'order-3'
+          }`}
+        >
           <SideBetBoard
             currentUid={currentUid}
             isAdminActive={isAdminActive}
@@ -2466,18 +2605,18 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Victory Screen Modal (3판 2선 완료 시 자동 표시) */}
+      {/* Victory Screen Modal (개인별 로컬 표시) */}
       {victoryModalOpen && seriesWinner !== null && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="victory-modal-title"
-          onClick={() => onSetActiveOverlay('')}
+          onClick={() => setVictoryModalOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg rounded-2xl border bg-[#111827] shadow-2xl overflow-hidden ${
+            className={`w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl border bg-[#111827] shadow-2xl overflow-hidden ${
               seriesWinner === 1
                 ? 'border-sky-500/50'
                 : 'border-rose-500/50'
@@ -2485,7 +2624,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
           >
             {/* Header */}
             <div
-              className={`relative px-6 py-6 text-center border-b border-slate-800/80 ${
+              className={`shrink-0 relative px-6 py-6 text-center border-b border-slate-800/80 ${
                 seriesWinner === 1
                   ? 'bg-gradient-to-b from-sky-500/20 via-sky-500/5 to-transparent'
                   : 'bg-gradient-to-b from-rose-500/20 via-rose-500/5 to-transparent'
@@ -2493,7 +2632,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
             >
               <button
                 type="button"
-                onClick={() => onSetActiveOverlay('')}
+                onClick={() => setVictoryModalOpen(false)}
                 className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
                 aria-label="승리 화면 닫기"
               >
@@ -2677,10 +2816,11 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
             </div>
 
             {/* Footer Actions */}
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800/80 bg-[#0B0F17]/60 px-6 py-4">
+            <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800/80 bg-[#0B0F17]/60 px-6 py-4">
               <button
                 type="button"
                 onClick={() => {
+                  setVictoryModalOpen(false);
                   onStartNextMatch(true);
                 }}
                 className="rounded-lg bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-white whitespace-nowrap"
@@ -2690,6 +2830,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setVictoryModalOpen(false);
                   onStartNextMatch(false);
                 }}
                 className="rounded-lg border border-slate-600 bg-[#111827] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap"
@@ -2698,7 +2839,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onSetActiveOverlay('')}
+                onClick={() => setVictoryModalOpen(false)}
                 className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200 whitespace-nowrap"
               >
                 닫기

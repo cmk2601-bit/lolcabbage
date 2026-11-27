@@ -172,12 +172,12 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
               className="rounded-xl border border-slate-800/90 bg-[#111827] overflow-hidden"
             >
               {/* Unified BO3 1-Game Summary Header */}
-              <div className="px-5 py-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="px-3.5 sm:px-5 py-3 sm:py-4 space-y-2.5 sm:space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => toggleExpanded(match.id)}
-                    className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 text-left min-w-0 group"
+                    className="flex flex-1 flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1 text-left min-w-0 group"
                   >
                     <span className="inline-flex items-center rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-bold text-amber-300 tabular-nums shrink-0">
                       #{gameNumber} 경기
@@ -267,7 +267,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
                 </div>
 
                 {/* Bundled 1세트 · 2세트 · 3세트 Strip (Always Visible inside the 1-Game BO3 Card) */}
-                <div className="grid grid-cols-3 gap-2 pt-0.5">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-0.5">
                   {[0, 1, 2].map((setIdx) => {
                     const winner = match.sets[setIdx];
                     const isSetTeam1 = winner === 1;
@@ -276,7 +276,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
                     return (
                       <div
                         key={setIdx}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                        className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 rounded-lg border px-2 sm:px-3 py-1.5 sm:py-2 text-xs ${
                           isSetTeam1
                             ? 'border-sky-500/35 bg-sky-500/8'
                             : isSetTeam2
@@ -385,7 +385,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
                   </div>
 
                   {match.sideBets && match.sideBets.length > 0 && (
-                    <div className="border-t border-slate-800/80 bg-[#0B0F17]/50 px-5 py-3 space-y-2">
+                    <div className="border-t border-slate-800/80 bg-[#0B0F17]/50 px-3.5 sm:px-5 py-3 space-y-2">
                       <div className="text-xs font-medium text-slate-400">
                         사이드 게임 내역 ({match.sideBets.length}건)
                       </div>
@@ -402,7 +402,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
                           return (
                             <div
                               key={bet.id}
-                              className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-[#111827] px-3 py-2 text-xs"
+                              className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 rounded-md border border-slate-800 bg-[#111827] px-2.5 sm:px-3 py-2 text-xs"
                             >
                               <div className="min-w-0 truncate text-slate-200">
                                 <span

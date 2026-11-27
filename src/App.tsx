@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { LogIn, LogOut, QrCode, Shield } from 'lucide-react';
+import {
+  BarChart3,
+  History,
+  LogIn,
+  LogOut,
+  QrCode,
+  Shield,
+  Users,
+} from 'lucide-react';
 import { AdminPasscodeModal } from './components/AdminPasscodeModal';
 import { AdminView } from './components/AdminView';
 import { LoginScreen, SignupScreen } from './components/AuthGate';
@@ -142,22 +150,22 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen text-slate-100 flex flex-col">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="border-b border-slate-800/85 bg-[#0B0F17]/90 backdrop-blur-md sticky top-0 z-20">
-        <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-6 sm:gap-8 px-4 sm:px-6 py-3.5">
+    <div className="min-h-screen text-slate-100 flex flex-col pb-16 md:pb-0">
+      {/* Top Bar: Compact App Bar on mobile, 3-zone header on md+ */}
+      <header className="border-b border-slate-800/85 bg-[#0B0F17]/95 backdrop-blur-md sticky top-0 z-20">
+        <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-2 sm:gap-6 md:gap-8 px-3 sm:px-6 py-2.5 sm:py-3.5">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
             onClick={() => handleSelectSharedTab('draft')}
-            className="font-display text-lg font-bold tracking-tight text-slate-50 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+            className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-50 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
           >
             칼바람 증강 내전
           </button>
 
-          {/* Zone 2: Clean single-line text navigation links */}
+          {/* Zone 2: Clean single-line text navigation links (Desktop md+) */}
           <nav
-            className="flex items-center gap-6 text-sm font-medium overflow-x-auto"
+            className="hidden md:flex items-center gap-6 text-sm font-medium"
             aria-label="주요 메뉴"
           >
             <button
@@ -210,7 +218,7 @@ export function App() {
           </nav>
 
           {/* Zone 3: User identity + QR Share + Own Profile + Login/Logout */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {currentPlayerProfile && (
               <button
                 type="button"
@@ -227,8 +235,9 @@ export function App() {
             <button
               type="button"
               onClick={() => setShareQrOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 whitespace-nowrap shrink-0"
               title="사이트 QR 코드 공유"
+              aria-label="QR 공유"
             >
               <QrCode className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">QR 공유</span>
@@ -242,20 +251,23 @@ export function App() {
                 <button
                   type="button"
                   onClick={logout}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 sm:px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                  title="로그아웃"
+                  aria-label="로그아웃"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  로그아웃
+                  <span className="hidden sm:inline">로그아웃</span>
                 </button>
               </>
             ) : (
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                로그인 / 회원가입
+                <span className="sm:hidden">로그인</span>
+                <span className="hidden sm:inline">로그인 / 회원가입</span>
               </button>
             )}
           </div>
@@ -263,7 +275,7 @@ export function App() {
       </header>
 
       {/* Main Content with Left & Right Empty-Space Sidebar Ad Rails */}
-      <div className="mx-auto flex w-full max-w-[1740px] flex-1 items-start justify-center gap-4 px-4 py-6">
+      <div className="mx-auto flex w-full max-w-[1740px] flex-1 items-start justify-center gap-4 px-2.5 sm:px-4 py-3 sm:py-6">
         <aside
           className="hidden min-[1440px]:block w-[160px] shrink-0 sticky top-20"
           aria-label="좌측 광고 영역"
@@ -271,7 +283,7 @@ export function App() {
           <SidebarAdRail side="left" />
         </aside>
 
-        <main className="min-w-0 w-full max-w-[1360px] flex-1 px-2">
+        <main className="min-w-0 w-full max-w-[1360px] flex-1 px-0 sm:px-2">
           {effectiveTab === 'draft' && (
           <DraftWorkspace
             currentUid={authUser?.uid ?? ''}
@@ -396,9 +408,9 @@ export function App() {
 
       {/* Quiet Public Footer */}
       <footer className="border-t border-slate-800/70 bg-[#0B0F17]/80">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-6 py-4 text-xs text-slate-500">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2 sm:gap-3 px-4 sm:px-6 py-3 sm:py-4 text-[11px] sm:text-xs text-slate-500">
           <span>칼바람 증강 내전 · 실시간 팀 드래프트 & 3판 2선승 전적 관리</span>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <button
               type="button"
               onClick={() => setShareQrOpen(true)}
@@ -432,6 +444,80 @@ export function App() {
           </div>
         </div>
       </footer>
+
+      {/* Mobile Fixed Bottom Navigation Bar (< md) */}
+      <nav
+        aria-label="모바일 하단 메뉴"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800/90 bg-[#0B0F17]/95 backdrop-blur-md"
+      >
+        <div
+          className={`grid h-14 items-center ${
+            isAdmin ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => handleSelectSharedTab('draft')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+              effectiveTab === 'draft'
+                ? 'text-amber-400'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Users className="h-5 w-5" />
+            <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+              팀 드래프트
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSharedTab('stats')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+              effectiveTab === 'stats'
+                ? 'text-amber-400'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <BarChart3 className="h-5 w-5" />
+            <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+              개인 승률 ({state.players.length})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSharedTab('history')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+              effectiveTab === 'history'
+                ? 'text-amber-400'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <History className="h-5 w-5" />
+            <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+              전적 ({state.matches.length})
+            </span>
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleOpenAdminTab}
+              className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+                effectiveTab === 'admin'
+                  ? 'text-amber-400'
+                  : 'text-slate-400 hover:text-amber-200'
+              }`}
+            >
+              <Shield className="h-5 w-5" />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                관리자
+              </span>
+            </button>
+          )}
+        </div>
+      </nav>
 
       <PlayerDetailModal
         player={selectedPlayer}

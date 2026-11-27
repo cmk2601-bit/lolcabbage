@@ -104,17 +104,17 @@ export const PlayerStatsView: React.FC<PlayerStatsViewProps> = ({
 
   return (
     <section className="rounded-xl border border-slate-800/90 bg-[#111827] overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-slate-800 px-3.5 sm:px-5 py-3.5 sm:py-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-100">
+          <h2 className="text-sm sm:text-base font-semibold text-slate-100">
             참가자별 개인 승률 통계
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
             3판 2선승 시리즈 기준 승률과 세트별 승률이 실시간으로 계산됩니다.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2 sm:gap-3">
           {isAdminActive &&
             (confirmResetAll ? (
               <div className="flex items-center gap-1.5">
@@ -154,13 +154,173 @@ export const PlayerStatsView: React.FC<PlayerStatsViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="이름 또는 닉네임 검색..."
-              className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:border-amber-500/60 focus:outline-none"
+              className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] py-2 sm:py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:border-amber-500/60 focus:outline-none"
             />
           </div>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Mobile Card List (< md) — zero horizontal scroll */}
+      <div className="md:hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/80 bg-[#0B0F17]/50 px-3 py-2">
+          {(
+            [
+              ['winrate', '승률순'],
+              ['games', '경기순'],
+              ['grade', '등급순'],
+              ['name', '이름순'],
+            ] as Array<[SortKey, string]>
+          ).map(([key, label]) => {
+            const active = sortKey === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => handleSort(key)}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                    : 'bg-[#111827] text-slate-400 border border-slate-800 hover:text-slate-200'
+                }`}
+              >
+                {label}
+                {active && <ArrowDownUp className="h-2.5 w-2.5" />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="divide-y divide-slate-800/70">
+          {rows.map((player, idx) => {
+            const st = statsMap.get(player.id);
+            const totalSeries = st?.totalSeries ?? 0;
+            const winRate = st?.seriesWinRate ?? 0;
+            const totalSets = st?.totalSets ?? 0;
+            const isConfirming = confirmResetId === player.id;
+
+            return (
+              <div key={player.id} className="px-3.5 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className="font-mono text-xs font-bold text-slate-500 tabular-nums w-5 text-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    {player.isGuest || isAdminActive ? (
+                      <GradeInlineSelect
+                        value={player.grade}
+                        onChange={(nextGrade: Grade) =>
+                          onUpdatePlayer(player.id, { grade: nextGrade })
+                        }
+                      />
+                    ) : (
+                      <GradeBadge grade={player.grade} />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSelectPlayer(player.id)}
+                      className="truncate text-left text-sm font-semibold text-slate-100 hover:text-amber-300"
+                    >
+                      {formatPlayerDisplayName(player.name, player.nickname)}
+                    </button>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    {totalSeries > 0 ? (
+                      <span
+                        className={`font-mono text-sm font-bold tabular-nums ${
+                          winRate >= 60
+                            ? 'text-amber-300'
+                            : winRate >= 50
+                            ? 'text-sky-300'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        {winRate.toFixed(1)}%
+                      </span>
+                    ) : (
+                      <span className="font-mono text-xs text-slate-500">-</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pl-7 text-[11px] font-mono tabular-nums text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>
+                      매치{' '}
+                      <strong className="text-slate-200 font-semibold">
+                        {totalSeries > 0
+                          ? `${st?.seriesWins}승 ${st?.seriesLosses}패`
+                          : '0전'}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      세트{' '}
+                      {totalSets > 0
+                        ? `${st?.setWins}승 ${st?.setLosses}패 (${st?.setWinRate.toFixed(0)}%)`
+                        : '-'}
+                    </span>
+                  </div>
+
+                  {st && st.recentForm.length > 0 && (
+                    <div className="inline-flex items-center gap-0.5">
+                      {st.recentForm.map((res, i) => (
+                        <span
+                          key={i}
+                          className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[10px] font-bold ${
+                            res === 'W'
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                              : 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                          }`}
+                        >
+                          {res === 'W' ? '승' : '패'}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {isAdminActive && (
+                  <div className="flex justify-end pl-7 pt-0.5">
+                    {isConfirming ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetPlayerStats(player.id);
+                            setConfirmResetId(null);
+                          }}
+                          className="rounded bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
+                        >
+                          초기화
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetId(null)}
+                          className="rounded border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetId(player.id)}
+                        className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:border-rose-500/50 hover:text-rose-300"
+                      >
+                        통계 지우기
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Desktop Table (md+) */}
+      <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-800 bg-[#0B0F17]/60 text-xs font-medium text-slate-400">

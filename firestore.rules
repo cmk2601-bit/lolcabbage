@@ -1,0 +1,329 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isParticipant() {
+      return isVerifiedUser() || (
+        isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'password'
+      );
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'cmk2601@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalId(id) {
+      return id is string && id.size() <= 128 && (id.size() == 0 || id.matches('^[a-zA-Z0-9_\\-]+$'));
+    }
+
+    function isValidGrade(g) {
+      return g is string && g in ['1', '2', '3', '4', '5'];
+    }
+
+    // Validation Blueprints
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPrivateUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll(['lobbyId', 'uid', 'name', 'nickname', 'grade', 'isGuest', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['lobbyId', 'uid', 'name', 'nickname', 'grade', 'isGuest', 'createdAt', 'updatedAt']) &&
+        data.lobbyId == 'main' &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 30 &&
+        data.nickname is string && data.nickname.size() <= 30 &&
+        isValidGrade(data.grade) &&
+        data.isGuest is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLobby(data) {
+      return data.keys().hasAll(['format', 'mainStake', 'team1Ids', 'team2Ids', 'waitlistIds', 'excludedIds', 'team1CaptainId', 'team2CaptainId', 'draftMode', 'draftModeConfirmed', 'rpsTeam1Choice', 'rpsTeam2Choice', 'rpsLastTieText', 'rpsWinnerTeam', 'draftTurnIndex', 'draftPendingIds', 'statsResetAt', 'playerStatsResetMap', 'currentSets', 'currentMatchRecordedId', 'matchStarted', 'depositStatus', 'activeTab', 'activeOverlay', 'selectedPlayerId', 'waitingSort', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['format', 'mainStake', 'team1Ids', 'team2Ids', 'waitlistIds', 'excludedIds', 'team1CaptainId', 'team2CaptainId', 'draftMode', 'draftModeConfirmed', 'rpsTeam1Choice', 'rpsTeam2Choice', 'rpsLastTieText', 'rpsWinnerTeam', 'draftTurnIndex', 'draftPendingIds', 'statsResetAt', 'playerStatsResetMap', 'currentSets', 'currentMatchRecordedId', 'matchStarted', 'depositStatus', 'activeTab', 'activeOverlay', 'selectedPlayerId', 'waitingSort', 'updatedBy', 'updatedAt']) &&
+        data.format in [3, 4, 5] &&
+        data.mainStake is string && data.mainStake.size() <= 50 &&
+        data.team1Ids is list && data.team1Ids.size() <= 5 && (data.team1Ids.size() == 0 || data.team1Ids[0] is string) &&
+        data.team2Ids is list && data.team2Ids.size() <= 5 && (data.team2Ids.size() == 0 || data.team2Ids[0] is string) &&
+        data.waitlistIds is list && data.waitlistIds.size() <= 50 && (data.waitlistIds.size() == 0 || data.waitlistIds[0] is string) &&
+        data.excludedIds is list && data.excludedIds.size() <= 200 && (data.excludedIds.size() == 0 || data.excludedIds[0] is string) &&
+        isValidOptionalId(data.team1CaptainId) &&
+        isValidOptionalId(data.team2CaptainId) &&
+        data.draftMode in ['alternating', 'snake'] &&
+        data.draftModeConfirmed is bool &&
+        data.rpsTeam1Choice in ['', 'rock', 'paper', 'scissors'] &&
+        data.rpsTeam2Choice in ['', 'rock', 'paper', 'scissors'] &&
+        data.rpsLastTieText is string && data.rpsLastTieText.size() <= 60 &&
+        data.rpsWinnerTeam in [0, 1, 2] &&
+        data.draftTurnIndex is number && data.draftTurnIndex >= 0 && data.draftTurnIndex <= 20 &&
+        data.draftPendingIds is list && data.draftPendingIds.size() <= 5 && (data.draftPendingIds.size() == 0 || data.draftPendingIds[0] is string) &&
+        data.statsResetAt is number && data.statsResetAt >= 0 &&
+        data.playerStatsResetMap is map && data.playerStatsResetMap.size() <= 200 &&
+        data.currentSets is list && data.currentSets.size() == 3 &&
+        data.currentSets[0] in [0, 1, 2] &&
+        data.currentSets[1] in [0, 1, 2] &&
+        data.currentSets[2] in [0, 1, 2] &&
+        data.currentMatchRecordedId is string && data.currentMatchRecordedId.size() <= 128 &&
+        data.matchStarted is bool &&
+        data.depositStatus is map && data.depositStatus.size() <= 10 &&
+        data.activeTab in ['draft', 'stats', 'history'] &&
+        data.activeOverlay in ['', 'mode', 'rps', 'victory'] &&
+        isValidOptionalId(data.selectedPlayerId) &&
+        data.waitingSort in ['recent', 'grade', 'winrate'] &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSideBet(data) {
+      return data.keys().hasAll(['lobbyId', 'requesterId', 'requesterTeam', 'acceptorTeam', 'selectedAcceptorIds', 'cost', 'winnerSide', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['lobbyId', 'requesterId', 'requesterTeam', 'acceptorTeam', 'selectedAcceptorIds', 'cost', 'winnerSide', 'createdAt', 'updatedAt']) &&
+        data.lobbyId == 'main' &&
+        isValidId(data.requesterId) &&
+        data.requesterTeam in [1, 2] &&
+        data.acceptorTeam in [1, 2] &&
+        data.requesterTeam != data.acceptorTeam &&
+        data.selectedAcceptorIds is list && data.selectedAcceptorIds.size() <= 10 &&
+        (data.selectedAcceptorIds.size() == 0 || data.selectedAcceptorIds[0] is string) &&
+        data.cost is string && data.cost.size() >= 1 && data.cost.size() <= 30 &&
+        data.winnerSide in ['', 'requester', 'acceptor'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAcceptor(data) {
+      return data.keys().hasAll(['lobbyId', 'betId', 'playerId', 'createdAt']) &&
+        data.keys().hasOnly(['lobbyId', 'betId', 'playerId', 'createdAt']) &&
+        data.lobbyId == 'main' &&
+        isValidId(data.betId) &&
+        isValidId(data.playerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll(['lobbyId', 'format', 'mainStake', 'team1Ids', 'team2Ids', 'team1Snapshot', 'team2Snapshot', 'sets', 'winner', 'sideBets', 'recordedBy', 'playedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['lobbyId', 'format', 'mainStake', 'team1Ids', 'team2Ids', 'team1Snapshot', 'team2Snapshot', 'sets', 'winner', 'sideBets', 'recordedBy', 'playedAt', 'updatedAt']) &&
+        data.lobbyId == 'main' &&
+        data.format in [3, 4, 5] &&
+        data.mainStake is string && data.mainStake.size() <= 50 &&
+        data.team1Ids is list && data.team1Ids.size() <= 5 && (data.team1Ids.size() == 0 || data.team1Ids[0] is string) &&
+        data.team2Ids is list && data.team2Ids.size() <= 5 && (data.team2Ids.size() == 0 || data.team2Ids[0] is string) &&
+        data.team1Snapshot is list && data.team1Snapshot.size() <= 5 && (data.team1Snapshot.size() == 0 || data.team1Snapshot[0] is map) &&
+        data.team2Snapshot is list && data.team2Snapshot.size() <= 5 && (data.team2Snapshot.size() == 0 || data.team2Snapshot[0] is map) &&
+        data.sets is list && data.sets.size() == 3 &&
+        data.sets[0] in [0, 1, 2] &&
+        data.sets[1] in [0, 1, 2] &&
+        data.sets[2] in [0, 1, 2] &&
+        data.winner in [1, 2] &&
+        data.sideBets is list && data.sideBets.size() <= 30 && (data.sideBets.size() == 0 || data.sideBets[0] is map) &&
+        isValidId(data.recordedBy) &&
+        data.playedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPresence(data) {
+      return data.keys().hasAll(['lobbyId', 'uid', 'online', 'lastSeenAt']) &&
+        data.keys().hasOnly(['lobbyId', 'uid', 'online', 'lastSeenAt']) &&
+        data.lobbyId == 'main' &&
+        isValidId(data.uid) &&
+        data.online is bool &&
+        data.lastSeenAt is timestamp;
+    }
+
+    // Connection test document (read-only ping)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admins (Owner-only lock)
+    match /admins/{adminUid} {
+      allow get: if isAdmin() && isValidId(adminUid);
+      allow list: if isAdmin() && existing().uid is string;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // Private User PII (strictly owner or admin only — never public)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && existing().uid is string;
+      allow create: if isParticipant() && isValidId(userId) && userId == request.auth.uid &&
+        isValidPrivateUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isValidId(userId) && userId == request.auth.uid &&
+        isValidPrivateUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Public Player Roster (No PII — open guest usage supported; registered profiles & deletes remain protected)
+    match /players/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if existing().lobbyId == 'main';
+      allow create: if isValidId(playerId) && isValidPlayer(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (isParticipant() && playerId == request.auth.uid && incoming().uid == request.auth.uid && incoming().isGuest == false) ||
+          (incoming().uid == playerId && incoming().isGuest == true)
+        );
+      allow update: if isValidId(playerId) && isValidPlayer(incoming()) &&
+        incoming().lobbyId == existing().lobbyId &&
+        incoming().uid == existing().uid &&
+        incoming().isGuest == existing().isGuest &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Guest players' name, nickname, and grade (tier) can be edited in open mode
+          (existing().isGuest == true && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'grade', 'updatedAt'])) ||
+          // Registered member's own name & nickname can ONLY be edited by the owner (no grade change unless admin)
+          (isParticipant() && existing().isGuest == false && request.auth.uid == playerId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'updatedAt'])) ||
+          // Admin can adjust any registered member's grade (tier) without altering their name/nickname
+          (existing().isGuest == false && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['grade', 'updatedAt'])) ||
+          // Admin editing their own profile (name, nickname, and grade)
+          (existing().isGuest == false && isAdmin() && request.auth.uid == playerId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'grade', 'updatedAt']))
+        );
+      // Only Admins can delete player accounts
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+
+    // Active Lobby Draft State (No PII — open collaborative room; stats reset strictly Admin-only)
+    match /lobbies/{lobbyId} {
+      allow get: if lobbyId == 'main';
+      allow list: if false;
+      allow create: if lobbyId == 'main' && isValidLobby(incoming()) &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().statsResetAt == 0 && incoming().playerStatsResetMap.size() == 0));
+      allow update: if lobbyId == 'main' && isValidLobby(incoming()) &&
+        incoming().updatedAt == request.time && (
+          // Only admins can reset win-rate statistics
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['format', 'mainStake', 'team1Ids', 'team2Ids', 'waitlistIds', 'excludedIds', 'team1CaptainId', 'team2CaptainId', 'draftMode', 'draftModeConfirmed', 'rpsTeam1Choice', 'rpsTeam2Choice', 'rpsLastTieText', 'rpsWinnerTeam', 'draftTurnIndex', 'draftPendingIds', 'statsResetAt', 'playerStatsResetMap', 'currentSets', 'currentMatchRecordedId', 'matchStarted', 'depositStatus', 'activeTab', 'activeOverlay', 'selectedPlayerId', 'waitingSort', 'updatedBy', 'updatedAt'])) ||
+          // Open room participants can manage live draft, teams, waitlist, excluded, stake, match start, BO3 sets, and deposit checks
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['format', 'mainStake', 'team1Ids', 'team2Ids', 'waitlistIds', 'excludedIds', 'team1CaptainId', 'team2CaptainId', 'draftMode', 'draftModeConfirmed', 'rpsTeam1Choice', 'rpsTeam2Choice', 'rpsLastTieText', 'rpsWinnerTeam', 'draftTurnIndex', 'draftPendingIds', 'statsResetAt', 'playerStatsResetMap', 'currentSets', 'currentMatchRecordedId', 'matchStarted', 'depositStatus', 'activeTab', 'activeOverlay', 'selectedPlayerId', 'waitingSort', 'updatedBy', 'updatedAt']) &&
+            incoming().statsResetAt == existing().get('statsResetAt', 0) &&
+            incoming().playerStatsResetMap == existing().get('playerStatsResetMap', {})
+          )
+        );
+      allow delete: if false;
+
+      // Side Bets (No PII — open collaborative usage)
+      match /sideBets/{betId} {
+        allow get: if lobbyId == 'main' && isValidId(betId);
+        allow list: if lobbyId == 'main' && existing().lobbyId == 'main';
+        allow create: if lobbyId == 'main' && isValidId(betId) &&
+          isValidSideBet(incoming()) &&
+          incoming().winnerSide == '' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/players/$(incoming().requesterId));
+        allow update: if lobbyId == 'main' && isValidId(betId) &&
+          isValidSideBet(incoming()) &&
+          incoming().lobbyId == existing().lobbyId &&
+          incoming().requesterId == existing().requesterId &&
+          incoming().requesterTeam == existing().requesterTeam &&
+          incoming().acceptorTeam == existing().acceptorTeam &&
+          incoming().cost == existing().cost &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['selectedAcceptorIds', 'winnerSide', 'updatedAt']);
+        allow delete: if lobbyId == 'main' && isValidId(betId);
+
+        // Multi-acceptor subcollection
+        match /acceptors/{acceptorId} {
+          allow get: if lobbyId == 'main' && isValidId(betId) && isValidId(acceptorId);
+          allow list: if lobbyId == 'main' && existing().lobbyId == 'main';
+          allow create: if lobbyId == 'main' && isValidId(betId) && isValidId(acceptorId) &&
+            isValidAcceptor(incoming()) &&
+            incoming().betId == betId &&
+            incoming().playerId == acceptorId &&
+            incoming().createdAt == request.time &&
+            exists(/databases/$(database)/documents/lobbies/main/sideBets/$(betId)) &&
+            exists(/databases/$(database)/documents/players/$(acceptorId));
+          allow update: if false;
+          allow delete: if lobbyId == 'main' && isValidId(betId) && isValidId(acceptorId) &&
+            exists(/databases/$(database)/documents/lobbies/main/sideBets/$(betId));
+        }
+      }
+    }
+
+    // Completed Match History (No PII — open match recording; deletion strictly Admin-only)
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if existing().lobbyId == 'main';
+      allow create: if isValidId(matchId) && isValidMatch(incoming()) &&
+        incoming().playedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(matchId) && isValidMatch(incoming()) &&
+        incoming().lobbyId == existing().lobbyId &&
+        incoming().recordedBy == existing().recordedBy &&
+        incoming().playedAt == existing().playedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['format', 'mainStake', 'team1Ids', 'team2Ids', 'team1Snapshot', 'team2Snapshot', 'sets', 'winner', 'sideBets', 'updatedAt']);
+      // Only Admins can delete match records
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+
+    // Real-time User Presence (Online / Logged-Out Indicator, No PII)
+    match /presence/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if existing().lobbyId == 'main';
+      allow create: if isParticipant() && isValidId(userId) && userId == request.auth.uid &&
+        isValidPresence(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().lastSeenAt == request.time;
+      allow update: if isParticipant() && isValidId(userId) && userId == request.auth.uid &&
+        isValidPresence(incoming()) &&
+        incoming().lobbyId == existing().lobbyId &&
+        incoming().uid == existing().uid &&
+        incoming().lastSeenAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['online', 'lastSeenAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

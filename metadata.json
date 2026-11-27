@@ -1,0 +1,6 @@
+{
+  "name": "칼바람 증강 내전 팀 빌더",
+  "description": "롤 증강 칼바람 3:3, 4:4, 5:5 팀 배정, 1~5 등급 관리, 3판 2선 승부 기록 및 개인별 승률 자동 저장 도구",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

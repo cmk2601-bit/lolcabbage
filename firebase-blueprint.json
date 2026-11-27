@@ -1,0 +1,175 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Trusted administrator account record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Private user PII isolated from public player roster.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Public participant roster profile without PII.",
+      "type": "object",
+      "properties": {
+        "lobbyId": { "type": "string", "enum": ["main"] },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "nickname": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "grade": { "type": "string", "enum": ["1", "2", "3", "4", "5"] },
+        "isGuest": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lobbyId", "uid", "name", "nickname", "grade", "isGuest", "createdAt", "updatedAt"]
+    },
+    "Lobby": {
+      "title": "Lobby",
+      "description": "Shared active draft state for team assignment, captains, RPS turn-based draft, waitlist queue, stats reset cutoff, and BO3 sets.",
+      "type": "object",
+      "properties": {
+        "format": { "type": "number", "enum": [3, 4, 5] },
+        "mainStake": { "type": "string", "minLength": 0, "maxLength": 50 },
+        "team1Ids": { "type": "array" },
+        "team2Ids": { "type": "array" },
+        "waitlistIds": { "type": "array" },
+        "excludedIds": { "type": "array" },
+        "team1CaptainId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "team2CaptainId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "draftMode": { "type": "string", "enum": ["alternating", "snake"] },
+        "draftModeConfirmed": { "type": "boolean" },
+        "rpsTeam1Choice": { "type": "string", "enum": ["", "rock", "paper", "scissors"] },
+        "rpsTeam2Choice": { "type": "string", "enum": ["", "rock", "paper", "scissors"] },
+        "rpsLastTieText": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "rpsWinnerTeam": { "type": "number", "enum": [0, 1, 2] },
+        "draftTurnIndex": { "type": "number" },
+        "draftPendingIds": { "type": "array" },
+        "statsResetAt": { "type": "number" },
+        "playerStatsResetMap": { "type": "object" },
+        "currentSets": { "type": "array" },
+        "currentMatchRecordedId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "matchStarted": { "type": "boolean" },
+        "depositStatus": { "type": "object" },
+        "activeTab": { "type": "string", "enum": ["draft", "stats", "history"] },
+        "activeOverlay": { "type": "string", "enum": ["", "mode", "rps", "victory"] },
+        "selectedPlayerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "waitingSort": { "type": "string", "enum": ["recent", "grade", "winrate"] },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["format", "mainStake", "team1Ids", "team2Ids", "waitlistIds", "excludedIds", "team1CaptainId", "team2CaptainId", "draftMode", "draftModeConfirmed", "rpsTeam1Choice", "rpsTeam2Choice", "rpsLastTieText", "rpsWinnerTeam", "draftTurnIndex", "draftPendingIds", "statsResetAt", "playerStatsResetMap", "currentSets", "currentMatchRecordedId", "matchStarted", "depositStatus", "activeTab", "activeOverlay", "selectedPlayerId", "waitingSort", "updatedBy", "updatedAt"]
+    },
+    "SideBet": {
+      "title": "SideBet",
+      "description": "Side game application created by a participant.",
+      "type": "object",
+      "properties": {
+        "lobbyId": { "type": "string", "enum": ["main"] },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requesterTeam": { "type": "number", "enum": [1, 2] },
+        "acceptorTeam": { "type": "number", "enum": [1, 2] },
+        "selectedAcceptorIds": { "type": "array" },
+        "cost": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "winnerSide": { "type": "string", "enum": ["", "requester", "acceptor"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lobbyId", "requesterId", "requesterTeam", "acceptorTeam", "selectedAcceptorIds", "cost", "winnerSide", "createdAt", "updatedAt"]
+    },
+    "SideBetAcceptor": {
+      "title": "SideBetAcceptor",
+      "description": "Acceptor record for a specific side bet.",
+      "type": "object",
+      "properties": {
+        "lobbyId": { "type": "string", "enum": ["main"] },
+        "betId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lobbyId", "betId", "playerId", "createdAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Completed BO3 match record with snapshots and side bets.",
+      "type": "object",
+      "properties": {
+        "lobbyId": { "type": "string", "enum": ["main"] },
+        "format": { "type": "number", "enum": [3, 4, 5] },
+        "mainStake": { "type": "string", "minLength": 0, "maxLength": 50 },
+        "team1Ids": { "type": "array" },
+        "team2Ids": { "type": "array" },
+        "team1Snapshot": { "type": "array" },
+        "team2Snapshot": { "type": "array" },
+        "sets": { "type": "array" },
+        "winner": { "type": "number", "enum": [1, 2] },
+        "sideBets": { "type": "array" },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lobbyId", "format", "mainStake", "team1Ids", "team2Ids", "team1Snapshot", "team2Snapshot", "sets", "winner", "sideBets", "recordedBy", "playedAt", "updatedAt"]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Real-time site login/online heartbeat state per authenticated user.",
+      "type": "object",
+      "properties": {
+        "lobbyId": { "type": "string", "enum": ["main"] },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lobbyId", "uid", "online", "lastSeenAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Admin role membership documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Private user PII documents restricted to owner or admin."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Public participant roster profiles."
+    },
+    "/lobbies/{lobbyId}": {
+      "schema": { "$ref": "#/entities/Lobby" },
+      "description": "Active custom match draft board state."
+    },
+    "/lobbies/{lobbyId}/sideBets/{betId}": {
+      "schema": { "$ref": "#/entities/SideBet" },
+      "description": "Active side game challenges for the lobby."
+    },
+    "/lobbies/{lobbyId}/sideBets/{betId}/acceptors/{acceptorId}": {
+      "schema": { "$ref": "#/entities/SideBetAcceptor" },
+      "description": "Opposing team players who accepted a side game."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Completed BO3 match history records."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/Presence" },
+      "description": "Real-time site online/offline presence documents."
+    }
+  }
+}

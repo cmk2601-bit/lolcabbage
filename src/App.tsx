@@ -25,7 +25,8 @@ import { formatPlayerDisplayName } from './utils/grades';
 type ActiveTab = SharedTab | 'admin';
 
 export function App() {
-  const [adminTabOpen, setAdminTabOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('draft');
+  const [selectedPlayerId, setSelectedPlayerId] = useState('');
   const [passcodeModalOpen, setPasscodeModalOpen] = useState(false);
   const [shareQrOpen, setShareQrOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -85,10 +86,7 @@ export function App() {
     recordSetWinner,
     updateDepositStatus,
     setMainStake,
-    setSharedTab,
     setActiveOverlay,
-    setSharedSelectedPlayerId,
-    setSharedWaitingSort,
     addSideBet,
     toggleSideBetAcceptor,
     toggleSelectSideBetAcceptor,
@@ -130,20 +128,19 @@ export function App() {
   }
 
   const effectiveTab: ActiveTab =
-    isAdmin && adminTabOpen ? 'admin' : state.activeTab;
+    activeTab === 'admin' && !isAdmin ? 'draft' : activeTab;
 
-  const selectedPlayer = state.selectedPlayerId
-    ? playerMap.get(state.selectedPlayerId) ?? null
+  const selectedPlayer = selectedPlayerId
+    ? playerMap.get(selectedPlayerId) ?? null
     : null;
 
-  const handleSelectSharedTab = (tab: SharedTab) => {
-    setAdminTabOpen(false);
-    setSharedTab(tab);
+  const handleSelectTab = (tab: SharedTab) => {
+    setActiveTab(tab);
   };
 
   const handleOpenAdminTab = () => {
     if (!isAdmin) return;
-    setAdminTabOpen(true);
+    setActiveTab('admin');
     if (!adminUnlocked) {
       setPasscodeModalOpen(true);
     }
@@ -157,7 +154,7 @@ export function App() {
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={() => handleSelectSharedTab('draft')}
+            onClick={() => handleSelectTab('draft')}
             className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-50 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
           >
             칼바람 증강 내전
@@ -170,7 +167,7 @@ export function App() {
           >
             <button
               type="button"
-              onClick={() => handleSelectSharedTab('draft')}
+              onClick={() => handleSelectTab('draft')}
               className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                 effectiveTab === 'draft'
                   ? 'border-amber-400 text-slate-100'
@@ -181,7 +178,7 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => handleSelectSharedTab('stats')}
+              onClick={() => handleSelectTab('stats')}
               className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                 effectiveTab === 'stats'
                   ? 'border-amber-400 text-slate-100'
@@ -192,7 +189,7 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => handleSelectSharedTab('history')}
+              onClick={() => handleSelectTab('history')}
               className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                 effectiveTab === 'history'
                   ? 'border-amber-400 text-slate-100'
@@ -222,7 +219,7 @@ export function App() {
             {currentPlayerProfile && (
               <button
                 type="button"
-                onClick={() => setSharedSelectedPlayerId(currentPlayerProfile.id)}
+                onClick={() => setSelectedPlayerId(currentPlayerProfile.id)}
                 className="hidden sm:inline text-xs font-medium text-slate-300 hover:text-amber-300 transition-colors whitespace-nowrap"
                 title="내 승률 보기"
               >
@@ -318,7 +315,6 @@ export function App() {
             matchStarted={state.matchStarted}
             depositStatus={state.depositStatus}
             activeOverlay={state.activeOverlay}
-            waitingSort={state.waitingSort}
             sideBets={state.sideBets}
             onSetFormat={setFormat}
             onSetMainStake={setMainStake}
@@ -343,13 +339,12 @@ export function App() {
             onRecordSetWinner={recordSetWinner}
             onUpdateDepositStatus={updateDepositStatus}
             onSetActiveOverlay={setActiveOverlay}
-            onSetWaitingSort={setSharedWaitingSort}
             onAddSideBet={addSideBet}
             onToggleSideBetAcceptor={toggleSideBetAcceptor}
             onToggleSelectSideBetAcceptor={toggleSelectSideBetAcceptor}
             onDeleteSideBet={deleteSideBet}
             onStartNextMatch={startNextMatch}
-            onSelectPlayer={setSharedSelectedPlayerId}
+            onSelectPlayer={setSelectedPlayerId}
           />
         )}
 
@@ -361,8 +356,8 @@ export function App() {
             onUpdatePlayer={updatePlayer}
             onResetPlayerStats={resetPlayerStats}
             onResetAllStats={resetAllStats}
-            onSelectPlayer={setSharedSelectedPlayerId}
-            onGoToDraft={() => handleSelectSharedTab('draft')}
+            onSelectPlayer={setSelectedPlayerId}
+            onGoToDraft={() => handleSelectTab('draft')}
           />
         )}
 
@@ -372,7 +367,7 @@ export function App() {
             isAdminActive={isAdminActive}
             onDeleteMatch={deleteMatch}
             onClearAllMatches={clearAllMatches}
-            onGoToDraft={() => handleSelectSharedTab('draft')}
+            onGoToDraft={() => handleSelectTab('draft')}
           />
         )}
 
@@ -457,7 +452,7 @@ export function App() {
         >
           <button
             type="button"
-            onClick={() => handleSelectSharedTab('draft')}
+            onClick={() => handleSelectTab('draft')}
             className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
               effectiveTab === 'draft'
                 ? 'text-amber-400'
@@ -472,7 +467,7 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => handleSelectSharedTab('stats')}
+            onClick={() => handleSelectTab('stats')}
             className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
               effectiveTab === 'stats'
                 ? 'text-amber-400'
@@ -487,7 +482,7 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => handleSelectSharedTab('history')}
+            onClick={() => handleSelectTab('history')}
             className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
               effectiveTab === 'history'
                 ? 'text-amber-400'
@@ -528,7 +523,7 @@ export function App() {
           selectedPlayer ? statsMap.get(selectedPlayer.id) : undefined
         }
         matches={state.matches}
-        onClose={() => setSharedSelectedPlayerId('')}
+        onClose={() => setSelectedPlayerId('')}
       />
 
       <ShareQrModal

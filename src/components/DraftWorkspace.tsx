@@ -97,7 +97,6 @@ interface DraftWorkspaceProps {
   matchStarted: boolean;
   depositStatus: Record<string, DepositRecord>;
   activeOverlay: SharedOverlay;
-  waitingSort: WaitingSort;
   sideBets: SideBet[];
   onSetFormat: (format: MatchFormat) => void;
   onSetMainStake: (stake: string) => void;
@@ -128,7 +127,6 @@ interface DraftWorkspaceProps {
     patch: Partial<DepositRecord>
   ) => void;
   onSetActiveOverlay: (overlay: SharedOverlay) => void;
-  onSetWaitingSort: (sort: WaitingSort) => void;
   onAddSideBet: (requesterId: string, cost: string) => void;
   onToggleSideBetAcceptor: (betId: string, playerId: string) => void;
   onToggleSelectSideBetAcceptor: (betId: string, acceptorId: string) => void;
@@ -174,7 +172,6 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
   matchStarted,
   depositStatus,
   activeOverlay,
-  waitingSort,
   sideBets,
   onSetFormat,
   onSetMainStake,
@@ -196,7 +193,6 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
   onRecordSetWinner,
   onUpdateDepositStatus,
   onSetActiveOverlay,
-  onSetWaitingSort,
   onAddSideBet,
   onToggleSideBetAcceptor,
   onToggleSelectSideBetAcceptor,
@@ -209,6 +205,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
   const [nicknameInput, setNicknameInput] = useState('');
   const [gradeInput, setGradeInput] = useState<Grade>('3');
 
+  const [waitingSort, setWaitingSort] = useState<WaitingSort>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [excludedOpen, setExcludedOpen] = useState(false);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
@@ -421,11 +418,32 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
   const isRpsPending =
     bothCaptainsAssigned && draftModeConfirmed && rpsWinnerTeam === 0;
 
-  // Shared draft modals (mode & rps) are synced via Firestore activeOverlay; Victory screen is local-only per user
-  const modeModalOpen = activeOverlay === 'mode' && isModeSelectPending;
+  // Only draft mode & RPS overlays are synced in real time; closing an overlay or viewing victory screen stays local per user
+  const [localDismissedOverlay, setLocalDismissedOverlay] =
+    useState<SharedOverlay>('');
+  useEffect(() => {
+    if (activeOverlay !== localDismissedOverlay) {
+      setLocalDismissedOverlay('');
+    }
+  }, [activeOverlay, localDismissedOverlay]);
+
+  const modeModalOpen =
+    activeOverlay === 'mode' &&
+    localDismissedOverlay !== 'mode' &&
+    isModeSelectPending;
   const rpsModalOpen =
-    activeOverlay === 'rps' && bothCaptainsAssigned && draftModeConfirmed;
+    activeOverlay === 'rps' &&
+    localDismissedOverlay !== 'rps' &&
+    bothCaptainsAssigned &&
+    draftModeConfirmed;
   const [victoryModalOpen, setVictoryModalOpen] = useState(false);
+
+  const handleOpenSharedOverlay = (target: 'mode' | 'rps') => {
+    setLocalDismissedOverlay('');
+    if (activeOverlay !== target) {
+      onSetActiveOverlay(target);
+    }
+  };
 
   useEffect(() => {
     if (seriesWinner === null) {
@@ -1339,7 +1357,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                     <button
                       key={key}
                       type="button"
-                      onClick={() => onSetWaitingSort(key)}
+                      onClick={() => setWaitingSort(key)}
                       className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         waitingSort === key
                           ? 'bg-slate-800 text-slate-100'
@@ -2070,7 +2088,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onSetActiveOverlay('mode')}
+                    onClick={() => handleOpenSharedOverlay('mode')}
                     className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
                   >
                     <Scale className="h-4 w-4" />
@@ -2093,7 +2111,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onSetActiveOverlay('rps')}
+                    onClick={() => handleOpenSharedOverlay('rps')}
                     className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
                   >
                     <Gamepad2 className="h-4 w-4" />
@@ -2816,7 +2834,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
         <>
           <DraftModeModal
             open={modeModalOpen}
-            onClose={() => onSetActiveOverlay('')}
+            onClose={() => setLocalDismissedOverlay('mode')}
             format={format}
             draftMode={draftMode}
             team1Captain={team1Captain}
@@ -2827,7 +2845,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
           />
           <RpsFlashGameModal
             open={rpsModalOpen}
-            onClose={() => onSetActiveOverlay('')}
+            onClose={() => setLocalDismissedOverlay('rps')}
             currentUid={currentUid}
             team1Captain={team1Captain}
             team2Captain={team2Captain}

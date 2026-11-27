@@ -84,7 +84,7 @@ export type DraftPickMode = 'alternating' | 'snake';
 
 export type SharedTab = 'draft' | 'stats' | 'history';
 
-export type SharedOverlay = '' | 'mode' | 'rps' | 'victory';
+export type SharedOverlay = '' | 'mode' | 'rps';
 
 export type WaitingSort = 'recent' | 'grade' | 'winrate';
 
@@ -117,10 +117,7 @@ export interface AppState {
   currentMatchRecordedId: string | null;
   matchStarted: boolean;
   depositStatus: Record<string, DepositRecord>;
-  activeTab: SharedTab;
   activeOverlay: SharedOverlay;
-  selectedPlayerId: string;
-  waitingSort: WaitingSort;
   sideBets: SideBet[];
   matches: MatchRecord[];
 }

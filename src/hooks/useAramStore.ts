@@ -43,11 +43,9 @@ import {
   RpsChoice,
   SetResult,
   SharedOverlay,
-  SharedTab,
   SideBet,
   SideBetSnapshot,
   TeamSide,
-  WaitingSort,
 } from '../types/aram';
 import {
   buildDraftSchedule,
@@ -136,10 +134,7 @@ interface LobbyDocData {
   currentMatchRecordedId: string | null;
   matchStarted: boolean;
   depositStatus: Record<string, DepositRecord>;
-  activeTab: SharedTab;
   activeOverlay: SharedOverlay;
-  selectedPlayerId: string;
-  waitingSort: WaitingSort;
 }
 
 const DEFAULT_LOBBY: LobbyDocData = {
@@ -165,26 +160,15 @@ const DEFAULT_LOBBY: LobbyDocData = {
   currentMatchRecordedId: null,
   matchStarted: false,
   depositStatus: {},
-  activeTab: 'draft',
   activeOverlay: '',
-  selectedPlayerId: '',
-  waitingSort: 'recent',
 };
 
 function parseRpsChoice(raw: unknown): RpsChoice | '' {
   return raw === 'rock' || raw === 'paper' || raw === 'scissors' ? raw : '';
 }
 
-function parseSharedTab(raw: unknown): SharedTab {
-  return raw === 'stats' || raw === 'history' ? raw : 'draft';
-}
-
 function parseSharedOverlay(raw: unknown): SharedOverlay {
-  return raw === 'mode' || raw === 'rps' || raw === 'victory' ? raw : '';
-}
-
-function parseWaitingSort(raw: unknown): WaitingSort {
-  return raw === 'grade' || raw === 'winrate' ? raw : 'recent';
+  return raw === 'mode' || raw === 'rps' ? raw : '';
 }
 
 function parseDepositStatus(raw: unknown): Record<string, DepositRecord> {
@@ -277,13 +261,7 @@ function parseLobbyDoc(data: Record<string, unknown>): LobbyDocData {
     matchStarted:
       Boolean(data.matchStarted) || parsedSets.some((s) => s !== null),
     depositStatus: parseDepositStatus(data.depositStatus),
-    activeTab: parseSharedTab(data.activeTab),
     activeOverlay: parseSharedOverlay(data.activeOverlay),
-    selectedPlayerId:
-      typeof data.selectedPlayerId === 'string'
-        ? data.selectedPlayerId.slice(0, 128)
-        : '',
-    waitingSort: parseWaitingSort(data.waitingSort),
   };
 }
 
@@ -315,10 +293,11 @@ function buildLobbyFirestorePayload(next: LobbyDocData, actorId: string) {
     currentMatchRecordedId: next.currentMatchRecordedId ?? '',
     matchStarted: Boolean(next.matchStarted),
     depositStatus: cleanDepositStatus,
-    activeTab: parseSharedTab(next.activeTab),
+    // Keep neutral constants for legacy view fields so non-draft screens are NEVER shared
+    activeTab: 'draft',
     activeOverlay: parseSharedOverlay(next.activeOverlay),
-    selectedPlayerId: next.selectedPlayerId.slice(0, 128),
-    waitingSort: parseWaitingSort(next.waitingSort),
+    selectedPlayerId: '',
+    waitingSort: 'recent',
     updatedBy: actorId,
     updatedAt: serverTimestamp(),
   };
@@ -884,10 +863,7 @@ export function useAramStore() {
       currentMatchRecordedId: lobby.currentMatchRecordedId,
       matchStarted: lobby.matchStarted,
       depositStatus: lobby.depositStatus,
-      activeTab: lobby.activeTab,
       activeOverlay: lobby.activeOverlay,
-      selectedPlayerId: lobby.selectedPlayerId,
-      waitingSort: lobby.waitingSort,
       sideBets,
       matches,
     }),
@@ -1253,41 +1229,14 @@ export function useAramStore() {
     }
   }, []);
 
-  // Shared real-time screen controls synced to all participants
-  const setSharedTab = useCallback(
-    async (tab: SharedTab) => {
-      await mutateLobby((cur) =>
-        cur.activeTab === tab ? null : { ...cur, activeTab: tab }
-      );
-    },
-    [mutateLobby]
-  );
-
+  // Real-time overlay control strictly for draft mode selection and RPS
   const setActiveOverlay = useCallback(
     async (overlay: SharedOverlay) => {
+      const cleanOverlay = parseSharedOverlay(overlay);
       await mutateLobby((cur) =>
-        cur.activeOverlay === overlay ? null : { ...cur, activeOverlay: overlay }
-      );
-    },
-    [mutateLobby]
-  );
-
-  const setSharedSelectedPlayerId = useCallback(
-    async (playerId: string) => {
-      const cleanId = playerId.trim().slice(0, 128);
-      await mutateLobby((cur) =>
-        cur.selectedPlayerId === cleanId
+        cur.activeOverlay === cleanOverlay
           ? null
-          : { ...cur, selectedPlayerId: cleanId }
-      );
-    },
-    [mutateLobby]
-  );
-
-  const setSharedWaitingSort = useCallback(
-    async (sort: WaitingSort) => {
-      await mutateLobby((cur) =>
-        cur.waitingSort === sort ? null : { ...cur, waitingSort: sort }
+          : { ...cur, activeOverlay: cleanOverlay }
       );
     },
     [mutateLobby]
@@ -2330,9 +2279,6 @@ export function useAramStore() {
       }
 
       const prevSeriesWinner = getSeriesScore(lobby.currentSets).seriesWinner;
-      const nextOverlay: SharedOverlay =
-        lobby.activeOverlay === 'victory' ? '' : lobby.activeOverlay;
-
       const nextDepositStatus =
         seriesWinner === null || seriesWinner !== prevSeriesWinner
           ? {}
@@ -2347,7 +2293,7 @@ export function useAramStore() {
             currentMatchRecordedId: nextRecordedId ?? null,
             matchStarted: true,
             depositStatus: nextDepositStatus,
-            activeOverlay: nextOverlay,
+            activeOverlay: '',
           },
           actorId
         )
@@ -2889,10 +2835,7 @@ export function useAramStore() {
     recordSetWinner,
     updateDepositStatus,
     setMainStake,
-    setSharedTab,
     setActiveOverlay,
-    setSharedSelectedPlayerId,
-    setSharedWaitingSort,
     addSideBet,
     toggleSideBetAcceptor,
     toggleSelectSideBetAcceptor,

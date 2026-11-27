@@ -179,8 +179,8 @@ export const DraftModeModal: React.FC<DraftModeModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#0B0F17] px-4 py-3">
             <p className="text-xs text-slate-400">
               {canChooseMode
-                ? '모든 참여자가 동일한 화면을 실시간으로 보고 있습니다.'
-                : '팀장 또는 관리자가 진행 방식을 확정하면 모두가 동시에 가위바위보 창으로 이동합니다.'}
+                ? '팀 드래프트 화면의 참여자들에게 진행 방식과 가위바위보가 실시간 공유됩니다.'
+                : '팀장 또는 관리자가 진행 방식을 확정하면 가위바위보 창이 실시간으로 열립니다.'}
             </p>
             <button
               type="button"

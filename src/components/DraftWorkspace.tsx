@@ -2088,20 +2088,21 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
 
             if (isModeSelectPending || isRpsPending) {
               return (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-[#111827] px-4 py-3.5 sm:px-5 sm:py-4">
-                  <div className="space-y-2 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-bold text-amber-200">
-                        {isRpsPending && activeOverlay === 'rps'
-                          ? '가위바위보 진행 중'
-                          : '팀장 구성 완료 · 선공 결정'}
-                      </p>
-                      <span className="text-[11px] text-slate-400">
-                        뽑기 방식을 고른 뒤 가위바위보를 시작하세요
-                      </span>
-                    </div>
+                <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-amber-500/40 bg-[#111827] px-4 py-4 sm:px-6 sm:py-4 text-center">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+                    <p className="text-sm font-bold text-amber-200">
+                      {isRpsPending && activeOverlay === 'rps'
+                        ? '가위바위보 진행 중'
+                        : '팀장 구성 완료 · 선공 결정'}
+                    </p>
+                    <span className="text-[11px] text-slate-400">
+                      뽑기 방식을 고른 뒤 가위바위보를 시작하세요
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-3">
                     <div
-                      className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1"
+                      className="inline-flex flex-wrap items-center justify-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1"
                       role="group"
                       aria-label="팀원 뽑기 진행 방식"
                     >
@@ -2117,7 +2118,7 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                             key={modeKey}
                             type="button"
                             onClick={() => onSetDraftMode(modeKey)}
-                            className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                               active
                                 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
                                 : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -2128,24 +2129,25 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                         );
                       })}
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalDismissedOverlay('');
+                        if (isRpsPending) {
+                          handleOpenSharedOverlay('rps');
+                        } else {
+                          onConfirmDraftMode();
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-extrabold text-slate-950 shadow-md shadow-amber-500/15 transition-colors hover:bg-amber-400 active:scale-[0.99] whitespace-nowrap shrink-0"
+                    >
+                      <Gamepad2 className="h-4 w-4" />
+                      {isRpsPending && activeOverlay === 'rps'
+                        ? '가위바위보 창 열기'
+                        : '가위바위보 시작'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLocalDismissedOverlay('');
-                      if (isRpsPending) {
-                        handleOpenSharedOverlay('rps');
-                      } else {
-                        onConfirmDraftMode();
-                      }
-                    }}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-extrabold text-slate-950 shadow-md shadow-amber-500/15 transition-colors hover:bg-amber-400 active:scale-[0.99] whitespace-nowrap shrink-0"
-                  >
-                    <Gamepad2 className="h-4 w-4" />
-                    {isRpsPending && activeOverlay === 'rps'
-                      ? '가위바위보 창 열기'
-                      : '가위바위보 시작'}
-                  </button>
                 </div>
               );
             }

@@ -480,6 +480,14 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
     if (from === 'team1' || from === 'team2') {
       if (to !== 'participants') return false;
       if (isMatchFinished) return true;
+      const isCaptainBeforeDraft =
+        !uiDraftLocked &&
+        Boolean(
+          dragState &&
+            (dragState.playerId === team1CaptainId ||
+              dragState.playerId === team2CaptainId)
+        );
+      if (isCaptainBeforeDraft) return true;
       // Only pending (unconfirmed) picks can be dragged back out by current captain
       const fromTeam: TeamSide = from === 'team1' ? 1 : 2;
       const canUndo =
@@ -668,9 +676,11 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
             const isSelf = player.id === currentUid;
             const isCaptain = player.id === captainId;
             const isPendingPick = draftPendingIds.includes(player.id);
+            const canUnassignCaptain = isCaptain && !uiDraftLocked;
             const canDragRow =
               !isEditing &&
-              ((isPendingPick && (canDraftThisTeam || isAdminActive)) ||
+              (canUnassignCaptain ||
+                (isPendingPick && (canDraftThisTeam || isAdminActive)) ||
                 isMatchFinished ||
                 isAdminActive);
 
@@ -813,7 +823,8 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                         선택 취소
                       </button>
                     )}
-                    {!isPendingPick && (isMatchFinished || isAdminActive) && (
+                    {!isPendingPick &&
+                      (canUnassignCaptain || isMatchFinished || isAdminActive) && (
                       <button
                         type="button"
                         onClick={() => onUnassignPlayer(player.id)}
@@ -2075,47 +2086,65 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
                 ? '공평 뽑기 (1-2-2-1)'
                 : '1명씩 번갈아 뽑기';
 
-            if (isModeSelectPending) {
+            if (isModeSelectPending || isRpsPending) {
               return (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-500/40 bg-[#111827] px-5 py-4">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-medium text-slate-400">
-                      진행 방식: {draftModeLabel}
-                    </p>
-                    <p className="text-sm font-bold text-amber-200">
-                      진행 방식을 선택해 주세요
-                    </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-[#111827] px-4 py-3.5 sm:px-5 sm:py-4">
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-amber-200">
+                        {isRpsPending && activeOverlay === 'rps'
+                          ? '가위바위보 진행 중'
+                          : '팀장 구성 완료 · 선공 결정'}
+                      </p>
+                      <span className="text-[11px] text-slate-400">
+                        뽑기 방식을 고른 뒤 가위바위보를 시작하세요
+                      </span>
+                    </div>
+                    <div
+                      className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1"
+                      role="group"
+                      aria-label="팀원 뽑기 진행 방식"
+                    >
+                      {(
+                        [
+                          ['alternating', '1명씩 번갈아 뽑기'],
+                          ['snake', '공평 뽑기 (1-2-2-1)'],
+                        ] as Array<[DraftPickMode, string]>
+                      ).map(([modeKey, label]) => {
+                        const active = draftMode === modeKey;
+                        return (
+                          <button
+                            key={modeKey}
+                            type="button"
+                            onClick={() => onSetDraftMode(modeKey)}
+                            className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              active
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
+                                : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleOpenSharedOverlay('mode')}
-                    className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
-                  >
-                    <Scale className="h-4 w-4" />
-                    진행 방식 창 열기
-                  </button>
-                </div>
-              );
-            }
-
-            if (isRpsPending) {
-              return (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-500/40 bg-[#111827] px-5 py-4">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-medium text-slate-400">
-                      진행 방식: {draftModeLabel}
-                    </p>
-                    <p className="text-sm font-bold text-amber-200">
-                      선공 팀장 결정 중 (가위바위보)
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSharedOverlay('rps')}
-                    className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
+                    onClick={() => {
+                      setLocalDismissedOverlay('');
+                      if (isRpsPending) {
+                        handleOpenSharedOverlay('rps');
+                      } else {
+                        onConfirmDraftMode();
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-extrabold text-slate-950 shadow-md shadow-amber-500/15 transition-colors hover:bg-amber-400 active:scale-[0.99] whitespace-nowrap shrink-0"
                   >
                     <Gamepad2 className="h-4 w-4" />
-                    가위바위보 창 열기
+                    {isRpsPending && activeOverlay === 'rps'
+                      ? '가위바위보 창 열기'
+                      : '가위바위보 시작'}
                   </button>
                 </div>
               );
@@ -2846,6 +2875,10 @@ export const DraftWorkspace: React.FC<DraftWorkspaceProps> = ({
           <RpsFlashGameModal
             open={rpsModalOpen}
             onClose={() => setLocalDismissedOverlay('rps')}
+            onCloseForAll={() => {
+              setLocalDismissedOverlay('');
+              onSetActiveOverlay('');
+            }}
             currentUid={currentUid}
             team1Captain={team1Captain}
             team2Captain={team2Captain}

@@ -1504,21 +1504,21 @@ export function useAramStore() {
 
   const confirmDraftModeSelection = useCallback(async () => {
     if (!lobby.team1CaptainId || !lobby.team2CaptainId) return;
-    const isCaptainOrGuestCap =
-      canCurrentUserDraftTeam(1) || canCurrentUserDraftTeam(2);
-    if (!isAdminActive && !isCaptainOrGuestCap) return;
-    await mutateLobby((cur) => ({
-      ...cur,
-      draftModeConfirmed: true,
-      activeOverlay: 'rps',
-    }));
-  }, [
-    lobby.team1CaptainId,
-    lobby.team2CaptainId,
-    isAdminActive,
-    canCurrentUserDraftTeam,
-    mutateLobby,
-  ]);
+    await mutateLobby((cur) => {
+      if (
+        !cur.team1CaptainId ||
+        !cur.team2CaptainId ||
+        cur.rpsWinnerTeam !== 0
+      ) {
+        return null;
+      }
+      return {
+        ...cur,
+        draftModeConfirmed: true,
+        activeOverlay: 'rps',
+      };
+    });
+  }, [lobby.team1CaptainId, lobby.team2CaptainId, mutateLobby]);
 
   const submitRpsChoice = useCallback(
     async (team: TeamSide, choice: RpsChoice) => {
@@ -1644,12 +1644,6 @@ export function useAramStore() {
 
         const nextCap1 = nextTeam1[0] ?? '';
         const nextCap2 = nextTeam2[0] ?? '';
-        const shouldOpenMode =
-          Boolean(nextCap1 && nextCap2) &&
-          !lobby.draftModeConfirmed &&
-          lobby.rpsWinnerTeam === 0 &&
-          nextTeam1.length === 1 &&
-          nextTeam2.length === 1;
 
         await writeLobby({
           ...lobby,
@@ -1657,7 +1651,6 @@ export function useAramStore() {
           team2Ids: nextTeam2,
           team1CaptainId: nextCap1,
           team2CaptainId: nextCap2,
-          activeOverlay: shouldOpenMode ? 'mode' : lobby.activeOverlay,
         });
         return;
       }
@@ -1694,7 +1687,7 @@ export function useAramStore() {
           draftTurnIndex: 0,
           draftPendingIds: [],
           matchStarted: false,
-          activeOverlay: nextCap1 && nextCap2 ? 'mode' : '',
+          activeOverlay: '',
         });
         return;
       }
@@ -1802,33 +1795,57 @@ export function useAramStore() {
     writeLobby,
   ]);
 
-  // Once confirmed on a team, players CANNOT be unassigned until 3-set match completes (Admin can anytime)
+  // Captains can be returned to 참여자 명단 before RPS/draft locks; after locking, only post-match or Admin can unassign
   const unassignPlayer = useCallback(
     async (playerId: string) => {
       if (lobby.draftPendingIds.includes(playerId) && !isAdminActive) {
         await cancelPendingPick(playerId);
         return;
       }
-      if (!isMatchFinished && !isAdminActive) return;
+      const isCaptainBeingRemovedBeforeDraft =
+        !isDraftLocked &&
+        (lobby.team1CaptainId === playerId ||
+          lobby.team2CaptainId === playerId);
+      if (!isCaptainBeingRemovedBeforeDraft && !isMatchFinished && !isAdminActive) {
+        return;
+      }
 
       const nextT1 = lobby.team1Ids.filter((id) => id !== playerId);
       const nextT2 = lobby.team2Ids.filter((id) => id !== playerId);
+      const nextCap1 = nextT1[0] ?? '';
+      const nextCap2 = nextT2[0] ?? '';
       await writeLobby({
         ...lobby,
         team1Ids: nextT1,
         team2Ids: nextT2,
         draftPendingIds: lobby.draftPendingIds.filter((id) => id !== playerId),
-        team1CaptainId:
-          lobby.team1CaptainId === playerId ? '' : lobby.team1CaptainId,
-        team2CaptainId:
-          lobby.team2CaptainId === playerId ? '' : lobby.team2CaptainId,
+        team1CaptainId: nextCap1,
+        team2CaptainId: nextCap2,
+        ...(isCaptainBeingRemovedBeforeDraft
+          ? {
+              draftModeConfirmed: false,
+              rpsTeam1Choice: '' as const,
+              rpsTeam2Choice: '' as const,
+              rpsLastTieText: '',
+              rpsWinnerTeam: 0 as const,
+              draftTurnIndex: 0,
+              activeOverlay: '' as const,
+            }
+          : {}),
         matchStarted:
           nextT1.length === lobby.format && nextT2.length === lobby.format
             ? lobby.matchStarted
             : false,
       });
     },
-    [lobby, isMatchFinished, isAdminActive, cancelPendingPick, writeLobby]
+    [
+      lobby,
+      isDraftLocked,
+      isMatchFinished,
+      isAdminActive,
+      cancelPendingPick,
+      writeLobby,
+    ]
   );
 
   const moveToWaitlist = useCallback(
@@ -1879,7 +1896,22 @@ export function useAramStore() {
           getSeriesScore(cur.currentSets).seriesWinner !== null;
         const isCurrentlyOnTeam =
           cur.team1Ids.includes(playerId) || cur.team2Ids.includes(playerId);
-        if (!seriesDone && !isAdminActive && isCurrentlyOnTeam) {
+        const curDraftLocked =
+          !seriesDone &&
+          (cur.rpsWinnerTeam !== 0 ||
+            cur.draftTurnIndex > 0 ||
+            cur.draftPendingIds.length > 0 ||
+            cur.team1Ids.length > 1 ||
+            cur.team2Ids.length > 1);
+        const isCaptainBeforeDraft =
+          !curDraftLocked &&
+          (cur.team1CaptainId === playerId || cur.team2CaptainId === playerId);
+        if (
+          !seriesDone &&
+          !isAdminActive &&
+          isCurrentlyOnTeam &&
+          !isCaptainBeforeDraft
+        ) {
           return null;
         }
         if (!isCurrentlyOnTeam) {
@@ -1905,10 +1937,19 @@ export function useAramStore() {
           draftPendingIds: cur.draftPendingIds.filter((id) => id !== playerId),
           waitlistIds: cur.waitlistIds.filter((id) => id !== playerId),
           excludedIds: cur.excludedIds.filter((id) => id !== playerId),
-          team1CaptainId:
-            cur.team1CaptainId === playerId ? '' : cur.team1CaptainId,
-          team2CaptainId:
-            cur.team2CaptainId === playerId ? '' : cur.team2CaptainId,
+          team1CaptainId: nextT1[0] ?? '',
+          team2CaptainId: nextT2[0] ?? '',
+          ...(isCaptainBeforeDraft
+            ? {
+                draftModeConfirmed: false,
+                rpsTeam1Choice: '' as const,
+                rpsTeam2Choice: '' as const,
+                rpsLastTieText: '',
+                rpsWinnerTeam: 0 as const,
+                draftTurnIndex: 0,
+                activeOverlay: '' as const,
+              }
+            : {}),
           matchStarted:
             nextT1.length === cur.format && nextT2.length === cur.format
               ? cur.matchStarted
@@ -2016,8 +2057,7 @@ export function useAramStore() {
         draftTurnIndex: 0,
         draftPendingIds: [],
         matchStarted: false,
-        activeOverlay:
-          nextTeam1CaptainId && nextTeam2CaptainId ? 'mode' : '',
+        activeOverlay: '',
       });
     },
     [lobby, isDraftLocked, isAdminActive, writeLobby]

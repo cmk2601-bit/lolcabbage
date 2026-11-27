@@ -22,6 +22,7 @@ import { GradeBadge } from './GradeBadge';
 interface RpsFlashGameModalProps {
   open: boolean;
   onClose: () => void;
+  onCloseForAll: () => void;
   currentUid: string;
   team1Captain: Player;
   team2Captain: Player;
@@ -163,6 +164,7 @@ const CHOICE_OPTIONS: Array<{
 export const RpsFlashGameModal: React.FC<RpsFlashGameModalProps> = ({
   open,
   onClose,
+  onCloseForAll,
   currentUid,
   team1Captain,
   team2Captain,
@@ -202,6 +204,8 @@ export const RpsFlashGameModal: React.FC<RpsFlashGameModalProps> = ({
   const prevTieTextRef = useRef<string>(rpsLastTieText);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const onCloseForAllRef = useRef(onCloseForAll);
+  onCloseForAllRef.current = onCloseForAll;
   const timersRef = useRef<number[]>([]);
 
   const clearArenaTimers = () => {
@@ -301,7 +305,8 @@ export const RpsFlashGameModal: React.FC<RpsFlashGameModalProps> = ({
         timersRef.current.push(
           window.setTimeout(() => {
             timersRef.current = [];
-          }, 980)
+            onCloseForAllRef.current();
+          }, 3460)
         );
       }
     };
@@ -620,7 +625,7 @@ export const RpsFlashGameModal: React.FC<RpsFlashGameModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={rpsWinnerTeam !== 0 ? onCloseForAll : onClose}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0B0F17] px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap"
               aria-label="가위바위보 창 닫기"
             >
@@ -734,12 +739,12 @@ export const RpsFlashGameModal: React.FC<RpsFlashGameModalProps> = ({
                   >
                     {rpsWinnerTeam}팀장
                   </strong>
-                  이 선공으로 결정되었습니다! 참여자 명단에서 먼저 뽑아주세요.
+                  이 선공으로 결정되었습니다! 잠시 후 모든 화면에서 닫힙니다.
                 </span>
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onCloseForAll}
                 className="w-full sm:w-auto rounded-lg bg-amber-500 px-5 py-2 text-xs sm:text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
               >
                 팀원 뽑기 시작하기

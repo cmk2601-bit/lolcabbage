@@ -173,10 +173,6 @@ export const DamageBetView: React.FC = () => {
   );
   const debounceTimersRef = useRef<Record<string, number>>({});
 
-  // Manual entry add form
-  const [newNickname, setNewNickname] = useState('');
-  const [newDamage, setNewDamage] = useState('');
-  const [newPercentDraft, setNewPercentDraft] = useState('');
   const [confirmResetAll, setConfirmResetAll] = useState(false);
 
   // Drag-and-drop reordering state for scoreboard rows
@@ -204,7 +200,6 @@ export const DamageBetView: React.FC = () => {
     'participant' | 'waitlist'
   >('participant');
   const guestNameRef = useRef<HTMLInputElement>(null);
-  const newNickRef = useRef<HTMLInputElement>(null);
 
   // Cleanup pending debounce timers on unmount
   useEffect(() => {
@@ -627,40 +622,6 @@ export const DamageBetView: React.FC = () => {
     }
   };
 
-  const handleManualAddEntry = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanNick = newNickname.trim().slice(0, 40);
-    if (!cleanNick) return;
-    const cleanDigits = newDamage.replace(/[^0-9]/g, '').slice(0, 8);
-    const parsedPct = parsePercentDraft(newPercentDraft);
-    const initialPct = parsedPct ?? 0;
-    const newId = makeDocId('dmg_e');
-
-    setNewNickname('');
-    setNewDamage('');
-    setNewPercentDraft('');
-    newNickRef.current?.focus();
-
-    try {
-      await setDoc(doc(db, ENTRIES_COLLECTION, newId), {
-        roomId: ROOM_ID,
-        rosterId: '',
-        nickname: cleanNick,
-        baseDamage: cleanDigits,
-        percentOffset: initialPct,
-        percentLocked: parsedPct !== null && initialPct !== 0,
-        orderIndex: nextEntryOrderIndex,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(
-        error,
-        OperationType.CREATE,
-        `${ENTRIES_COLLECTION}/${newId}`
-      );
-    }
-  };
 
   const handleToggleRosterPlayerInBoard = async (
     player: DamageRosterPlayer
@@ -1656,88 +1617,6 @@ export const DamageBetView: React.FC = () => {
               )}
             </div>
 
-            {/* Manual Nickname, Damage & Fixed Balance % Entry Form */}
-            <form
-              onSubmit={handleManualAddEntry}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px_118px_auto] items-end rounded-lg border border-slate-800/80 bg-[#0B0F17]/75 p-3"
-            >
-              <div>
-                <label
-                  htmlFor="damage-entry-nick"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  닉네임
-                </label>
-                <input
-                  ref={newNickRef}
-                  id="damage-entry-nick"
-                  type="text"
-                  maxLength={40}
-                  value={newNickname}
-                  onChange={(e) => setNewNickname(e.target.value)}
-                  placeholder="닉네임 또는 이름 입력"
-                  className="w-full rounded-lg border border-slate-700/90 bg-[#111827] px-3 py-2 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="damage-entry-val"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  딜량 (선택)
-                </label>
-                <input
-                  id="damage-entry-val"
-                  type="text"
-                  inputMode="numeric"
-                  value={formatDamageInput(newDamage)}
-                  onChange={(e) =>
-                    setNewDamage(
-                      e.target.value.replace(/[^0-9]/g, '').slice(0, 8)
-                    )
-                  }
-                  placeholder="예: 45,200"
-                  className="w-full rounded-lg border border-slate-700/90 bg-[#111827] px-3 py-2 font-mono text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 tabular-nums focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="damage-entry-pct"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  밸런스 % (선택)
-                </label>
-                <div className="relative">
-                  <input
-                    id="damage-entry-pct"
-                    type="text"
-                    inputMode="text"
-                    maxLength={4}
-                    value={newPercentDraft}
-                    onChange={(e) =>
-                      setNewPercentDraft(sanitizePercentDraft(e.target.value))
-                    }
-                    placeholder="예: -10, +15"
-                    className="w-full rounded-lg border border-slate-700/90 bg-[#111827] pl-3 pr-7 py-2 font-mono text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 tabular-nums focus:border-amber-500 focus:outline-none"
-                  />
-                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
-                    %
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={!newNickname.trim()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs sm:text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-              >
-                <Plus className="h-4 w-4" />
-                추가
-              </button>
-            </form>
-
             {/* Live Ranking Summary Strip (1등 · 2등 · 3등 · 꼴등) */}
             {computedMap.rankedPool.length > 0 && (
               <div className="rounded-lg border border-slate-800/80 bg-[#0B0F17]/80 px-3 py-2.5 space-y-2">
@@ -1882,8 +1761,9 @@ export const DamageBetView: React.FC = () => {
                 딜량내기 참가자를 추가해 주세요
               </p>
               <p className="text-xs text-slate-500">
-                위에서 닉네임을 직접 입력하거나, 왼쪽 딜량내기 참여자 명단에서{' '}
-                <span className="text-amber-300 font-medium">딜량 추가</span> /{' '}
+                왼쪽 딜량내기 참여자 명단에서{' '}
+                <span className="text-amber-300 font-medium">딜량 추가</span>{' '}
+                또는 상단의{' '}
                 <span className="text-amber-300 font-medium">
                   참여자 전체 넣기
                 </span>

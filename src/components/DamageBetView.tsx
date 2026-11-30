@@ -6,12 +6,14 @@ import {
   ChevronUp,
   Clock,
   Flame,
+  Lock,
   Pencil,
   Plus,
   RotateCcw,
   Search,
   Trash2,
   Trophy,
+  Unlock,
   UserPlus,
   Users,
   X,
@@ -33,6 +35,8 @@ interface DamageRosterPlayer {
   nickname: string;
   grade: Grade;
   status: DamageRosterStatus;
+  percentOffset?: number;
+  percentLocked?: boolean;
   createdAt: number;
 }
 
@@ -42,6 +46,7 @@ interface DamageBetEntry {
   nickname: string;
   baseDamage: string;
   percentOffset: number;
+  percentLocked?: boolean;
 }
 
 const MAX_PARTICIPANTS = 10;
@@ -68,6 +73,36 @@ function formatDamageInput(raw: string): string {
   const num = Number(digits);
   if (!Number.isFinite(num)) return '';
   return Math.min(num, 99_999_999).toLocaleString('ko-KR');
+}
+
+function clampPercentOffset(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-100, Math.min(500, Math.round(value)));
+}
+
+function sanitizePercentDraft(raw: string): string {
+  const trimmed = raw.replace(/\s+/g, '');
+  let sign = '';
+  let body = trimmed;
+  if (body.startsWith('-') || body.startsWith('+')) {
+    sign = body[0];
+    body = body.slice(1);
+  }
+  const digits = body.replace(/[^0-9]/g, '').slice(0, 3);
+  return `${sign}${digits}`;
+}
+
+function parsePercentDraft(raw: string): number | null {
+  const clean = sanitizePercentDraft(raw);
+  if (!clean || clean === '-' || clean === '+') return null;
+  const parsed = Number(clean);
+  if (!Number.isFinite(parsed)) return null;
+  return clampPercentOffset(parsed);
+}
+
+function formatPercentInputDisplay(value: number): string {
+  if (value > 0) return `+${value}`;
+  return String(value);
 }
 
 function computeAdjustedDamage(baseDamage: number, percentOffset: number): number {
@@ -97,6 +132,12 @@ function loadSavedRoster(): DamageRosterPlayer[] {
           typeof item.nickname === 'string' ? item.nickname.slice(0, 30) : '',
         grade: VALID_GRADES.has(item.grade) ? item.grade : '3',
         status: VALID_STATUSES.has(item.status) ? item.status : 'waitlist',
+        percentOffset:
+          typeof item.percentOffset === 'number' &&
+          Number.isFinite(item.percentOffset)
+            ? clampPercentOffset(item.percentOffset)
+            : 0,
+        percentLocked: Boolean(item.percentLocked),
         createdAt:
           typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
             ? item.createdAt
@@ -132,8 +173,9 @@ function loadSavedEntries(): DamageBetEntry[] {
         percentOffset:
           typeof item.percentOffset === 'number' &&
           Number.isFinite(item.percentOffset)
-            ? Math.max(-100, Math.min(500, Math.round(item.percentOffset)))
+            ? clampPercentOffset(item.percentOffset)
             : 0,
+        percentLocked: Boolean(item.percentLocked),
       }));
   } catch {
     return [];
@@ -146,8 +188,12 @@ export const DamageBetView: React.FC = () => {
 
   // Damage Bet Board state (strictly local per browser)
   const [entries, setEntries] = useState<DamageBetEntry[]>(loadSavedEntries);
+  const [percentDrafts, setPercentDrafts] = useState<Record<string, string>>(
+    {}
+  );
   const [newNickname, setNewNickname] = useState('');
   const [newDamage, setNewDamage] = useState('');
+  const [newPercentDraft, setNewPercentDraft] = useState('');
   const [confirmResetAll, setConfirmResetAll] = useState(false);
 
   // Roster panel UI state
@@ -316,11 +362,32 @@ export const DamageBetView: React.FC = () => {
     [entries]
   );
 
+  const syncRosterBalance = (
+    rosterId: string | undefined,
+    patch: Partial<Pick<DamageRosterPlayer, 'percentOffset' | 'percentLocked'>>
+  ) => {
+    if (!rosterId) return;
+    setRoster((prev) =>
+      prev.map((p) => (p.id === rosterId ? { ...p, ...patch } : p))
+    );
+  };
+
+  const clearPercentDraft = (id: string) => {
+    setPercentDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
   const handleManualAddEntry = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNick = newNickname.trim().slice(0, 40);
     if (!cleanNick) return;
     const cleanDigits = newDamage.replace(/[^0-9]/g, '').slice(0, 8);
+    const parsedPct = parsePercentDraft(newPercentDraft);
+    const initialPct = parsedPct ?? 0;
     const id = `dmg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setEntries((prev) => [
       ...prev,
@@ -328,11 +395,13 @@ export const DamageBetView: React.FC = () => {
         id,
         nickname: cleanNick,
         baseDamage: cleanDigits,
-        percentOffset: 0,
+        percentOffset: initialPct,
+        percentLocked: parsedPct !== null && initialPct !== 0,
       },
     ]);
     setNewNickname('');
     setNewDamage('');
+    setNewPercentDraft('');
     newNickRef.current?.focus();
   };
 
@@ -351,7 +420,8 @@ export const DamageBetView: React.FC = () => {
         rosterId: player.id,
         nickname: label,
         baseDamage: '',
-        percentOffset: 0,
+        percentOffset: player.percentOffset ?? 0,
+        percentLocked: Boolean(player.percentLocked),
       },
     ]);
   };
@@ -379,7 +449,8 @@ export const DamageBetView: React.FC = () => {
           rosterId: p.id,
           nickname: label,
           baseDamage: '',
-          percentOffset: 0,
+          percentOffset: p.percentOffset ?? 0,
+          percentLocked: Boolean(p.percentLocked),
         });
       }
       return additions.length > 0 ? [...prev, ...additions] : prev;
@@ -389,35 +460,105 @@ export const DamageBetView: React.FC = () => {
   const handleUpdateEntry = (
     id: string,
     patch: Partial<
-      Pick<DamageBetEntry, 'nickname' | 'baseDamage' | 'percentOffset'>
+      Pick<
+        DamageBetEntry,
+        'nickname' | 'baseDamage' | 'percentOffset' | 'percentLocked'
+      >
     >
   ) => {
+    const target = entries.find((e) => e.id === id);
     setEntries((prev) =>
       prev.map((e) => (e.id === id ? { ...e, ...patch } : e))
     );
+    if (
+      target?.rosterId &&
+      ('percentOffset' in patch || 'percentLocked' in patch)
+    ) {
+      const rosterPatch: Partial<
+        Pick<DamageRosterPlayer, 'percentOffset' | 'percentLocked'>
+      > = {};
+      if ('percentOffset' in patch && patch.percentOffset !== undefined) {
+        rosterPatch.percentOffset = patch.percentOffset;
+      }
+      if ('percentLocked' in patch) {
+        rosterPatch.percentLocked = patch.percentLocked;
+      }
+      syncRosterBalance(target.rosterId, rosterPatch);
+    }
   };
 
   const handleAdjustPercent = (id: string, delta: number) => {
-    setEntries((prev) =>
-      prev.map((e) => {
-        if (e.id !== id) return e;
-        const next = Math.max(-100, Math.min(500, e.percentOffset + delta));
-        return { ...e, percentOffset: next };
-      })
-    );
+    const target = entries.find((e) => e.id === id);
+    if (!target || target.percentLocked) return;
+    const next = clampPercentOffset(target.percentOffset + delta);
+    clearPercentDraft(id);
+    handleUpdateEntry(id, { percentOffset: next });
+  };
+
+  const handlePercentInputChange = (id: string, raw: string) => {
+    const target = entries.find((e) => e.id === id);
+    if (!target || target.percentLocked) return;
+    const clean = sanitizePercentDraft(raw);
+    setPercentDrafts((prev) => ({ ...prev, [id]: clean }));
+    const parsed = parsePercentDraft(clean);
+    if (parsed !== null) {
+      handleUpdateEntry(id, { percentOffset: parsed });
+    } else if (clean === '') {
+      handleUpdateEntry(id, { percentOffset: 0 });
+    }
+  };
+
+  const handleCommitPercentDraft = (id: string, lockAfterCommit = false) => {
+    const target = entries.find((e) => e.id === id);
+    if (!target) return;
+    const draft = percentDrafts[id];
+    const nextVal =
+      draft !== undefined
+        ? parsePercentDraft(draft) ?? 0
+        : target.percentOffset;
+    clearPercentDraft(id);
+    handleUpdateEntry(id, {
+      percentOffset: nextVal,
+      ...(lockAfterCommit ? { percentLocked: true } : {}),
+    });
+  };
+
+  const handleTogglePercentLock = (id: string) => {
+    const target = entries.find((e) => e.id === id);
+    if (!target) return;
+    const draft = percentDrafts[id];
+    const nextVal =
+      draft !== undefined
+        ? parsePercentDraft(draft) ?? 0
+        : target.percentOffset;
+    clearPercentDraft(id);
+    handleUpdateEntry(id, {
+      percentOffset: nextVal,
+      percentLocked: !target.percentLocked,
+    });
   };
 
   const handleRemoveEntry = (id: string) => {
+    clearPercentDraft(id);
     setEntries((prev) => prev.filter((e) => e.id !== id));
   };
 
   const handleResetDamagesOnly = () => {
+    setEntries((prev) => prev.map((e) => ({ ...e, baseDamage: '' })));
+  };
+
+  const handleResetUnlockedPercents = () => {
+    setPercentDrafts({});
     setEntries((prev) =>
-      prev.map((e) => ({ ...e, baseDamage: '', percentOffset: 0 }))
+      prev.map((e) => (e.percentLocked ? e : { ...e, percentOffset: 0 }))
+    );
+    setRoster((prev) =>
+      prev.map((p) => (p.percentLocked ? p : { ...p, percentOffset: 0 }))
     );
   };
 
   const handleClearAllEntries = () => {
+    setPercentDrafts({});
     setEntries([]);
     setConfirmResetAll(false);
   };
@@ -664,6 +805,22 @@ export const DamageBetView: React.FC = () => {
                                 player.nickname
                               )}
                             </span>
+                            {(player.percentOffset ?? 0) !== 0 && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold shrink-0 ${
+                                  (player.percentOffset ?? 0) > 0
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-rose-500/15 text-rose-300'
+                                }`}
+                              >
+                                {player.percentLocked && (
+                                  <Lock className="h-2.5 w-2.5" />
+                                )}
+                                {(player.percentOffset ?? 0) > 0
+                                  ? `+${player.percentOffset}%`
+                                  : `${player.percentOffset}%`}
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => startEditingPlayer(player)}
@@ -1015,9 +1172,9 @@ export const DamageBetView: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-400">
-                  닉네임과 딜량을 수기로 입력하고{' '}
-                  <strong className="text-slate-200">+ / - 5% · 10%</strong>{' '}
-                  버튼으로 보정 딜량과 등수를 자동 계산합니다.
+                  닉네임과 딜량을 입력하고 밸런스 %를{' '}
+                  <strong className="text-slate-200">직접 입력하거나 + / - 5%</strong>
+                  로 맞춘 뒤 <strong className="text-amber-300">고정</strong>해 두면 매 판 딜량만 새로 넣어 등수를 계산할 수 있습니다.
                 </p>
               </div>
 
@@ -1033,10 +1190,10 @@ export const DamageBetView: React.FC = () => {
               )}
             </div>
 
-            {/* Manual Nickname & Damage Entry Form */}
+            {/* Manual Nickname, Damage & Fixed Balance % Entry Form */}
             <form
               onSubmit={handleManualAddEntry}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_180px_auto] items-end rounded-lg border border-slate-800/80 bg-[#0B0F17]/75 p-3"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px_118px_auto] items-end rounded-lg border border-slate-800/80 bg-[#0B0F17]/75 p-3"
             >
               <div>
                 <label
@@ -1062,7 +1219,7 @@ export const DamageBetView: React.FC = () => {
                   htmlFor="damage-entry-val"
                   className="mb-1 block text-xs font-medium text-slate-300"
                 >
-                  딜량 (수기 입력 · 선택)
+                  딜량 (선택)
                 </label>
                 <input
                   id="damage-entry-val"
@@ -1077,6 +1234,32 @@ export const DamageBetView: React.FC = () => {
                   placeholder="예: 45,200"
                   className="w-full rounded-lg border border-slate-700/90 bg-[#111827] px-3 py-2 font-mono text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 tabular-nums focus:border-amber-500 focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="damage-entry-pct"
+                  className="mb-1 block text-xs font-medium text-slate-300"
+                >
+                  밸런스 % (선택)
+                </label>
+                <div className="relative">
+                  <input
+                    id="damage-entry-pct"
+                    type="text"
+                    inputMode="text"
+                    maxLength={4}
+                    value={newPercentDraft}
+                    onChange={(e) =>
+                      setNewPercentDraft(sanitizePercentDraft(e.target.value))
+                    }
+                    placeholder="예: -10, +15"
+                    className="w-full rounded-lg border border-slate-700/90 bg-[#111827] pl-3 pr-7 py-2 font-mono text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 tabular-nums focus:border-amber-500 focus:outline-none"
+                  />
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+                    %
+                  </span>
+                </div>
               </div>
 
               <button
@@ -1172,11 +1355,24 @@ export const DamageBetView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleResetDamagesOnly}
+                  title="고정된 밸런스 %는 유지하고 딜량만 초기화합니다"
                   className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:bg-slate-800 whitespace-nowrap"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  딜량·%만 초기화
+                  딜량만 초기화
                 </button>
+                {entries.some(
+                  (e) => !e.percentLocked && e.percentOffset !== 0
+                ) && (
+                  <button
+                    type="button"
+                    onClick={handleResetUnlockedPercents}
+                    title="고정되지 않은 밸런스 %만 0%로 초기화합니다"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200 whitespace-nowrap"
+                  >
+                    미고정 % 초기화
+                  </button>
+                )}
                 {confirmResetAll ? (
                   <div className="inline-flex items-center gap-1">
                     <button
@@ -1311,55 +1507,126 @@ export const DamageBetView: React.FC = () => {
                           />
                         </div>
 
-                        {/* -10% -5% [Current %] +5% +10% Controls */}
-                        <div className="grid grid-cols-[1fr_1fr_auto_1fr_1fr] sm:inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1">
+                        {/* -5% [Numeric Input %] +5% + 고정(Lock) Controls */}
+                        <div
+                          className={`flex flex-wrap sm:inline-flex items-center gap-1 rounded-lg border p-1 transition-colors ${
+                            entry.percentLocked
+                              ? 'border-amber-500/45 bg-amber-500/[0.06]'
+                              : 'border-slate-800 bg-[#0B0F17]'
+                          }`}
+                        >
                           <button
                             type="button"
-                            onClick={() => handleAdjustPercent(entry.id, -10)}
-                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1 font-mono text-xs font-bold text-rose-300 transition-colors hover:bg-rose-500/20 active:scale-95 whitespace-nowrap"
-                          >
-                            -10%
-                          </button>
-                          <button
-                            type="button"
+                            disabled={Boolean(entry.percentLocked)}
                             onClick={() => handleAdjustPercent(entry.id, -5)}
-                            className="rounded-md border border-rose-500/25 bg-rose-500/8 px-2 py-1 font-mono text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-500/20 active:scale-95 whitespace-nowrap"
+                            className="flex-1 sm:flex-none rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1 font-mono text-xs font-bold text-rose-300 transition-colors hover:bg-rose-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 whitespace-nowrap"
                           >
                             -5%
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateEntry(entry.id, { percentOffset: 0 })
-                            }
-                            title="클릭하여 보정 %를 0%로 초기화"
-                            className={`min-w-[52px] rounded-md px-2 py-1 text-center font-mono text-xs font-extrabold tabular-nums transition-colors whitespace-nowrap ${
-                              entry.percentOffset > 0
-                                ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          <div
+                            className={`relative flex items-center rounded-md border transition-colors ${
+                              entry.percentLocked
+                                ? 'border-amber-500/50 bg-[#0B0F17]'
+                                : entry.percentOffset > 0
+                                ? 'border-emerald-500/40 bg-emerald-500/12'
                                 : entry.percentOffset < 0
-                                ? 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                                ? 'border-rose-500/40 bg-rose-500/12'
+                                : 'border-slate-700/80 bg-slate-900/90'
                             }`}
                           >
-                            {entry.percentOffset > 0
-                              ? `+${entry.percentOffset}%`
-                              : `${entry.percentOffset}%`}
+                            <input
+                              type="text"
+                              inputMode="text"
+                              maxLength={4}
+                              disabled={Boolean(entry.percentLocked)}
+                              value={
+                                percentDrafts[entry.id] !== undefined
+                                  ? percentDrafts[entry.id]
+                                  : formatPercentInputDisplay(
+                                      entry.percentOffset
+                                    )
+                              }
+                              onFocus={(e) => {
+                                if (!entry.percentLocked) {
+                                  e.currentTarget.select();
+                                }
+                              }}
+                              onChange={(e) =>
+                                handlePercentInputChange(
+                                  entry.id,
+                                  e.target.value
+                                )
+                              }
+                              onBlur={() => handleCommitPercentDraft(entry.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  handleCommitPercentDraft(entry.id, true);
+                                  e.currentTarget.blur();
+                                }
+                              }}
+                              aria-label={`${entry.nickname} 딜량 밸런스 조정 퍼센트`}
+                              title={
+                                entry.percentLocked
+                                  ? '고정됨 (자물쇠 버튼을 눌러 해제 후 수정)'
+                                  : '숫자 직접 입력 후 Enter를 누르면 고정됩니다 (예: -15, +10)'
+                              }
+                              className={`w-[54px] bg-transparent py-1 pl-1.5 pr-4 text-right font-mono text-xs font-extrabold tabular-nums focus:outline-none disabled:cursor-not-allowed ${
+                                entry.percentOffset > 0
+                                  ? 'text-emerald-300'
+                                  : entry.percentOffset < 0
+                                  ? 'text-rose-300'
+                                  : 'text-slate-200'
+                              }`}
+                            />
+                            <span
+                              className={`pointer-events-none absolute right-1.5 font-mono text-[11px] font-bold ${
+                                entry.percentOffset > 0
+                                  ? 'text-emerald-300/80'
+                                  : entry.percentOffset < 0
+                                  ? 'text-rose-300/80'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              %
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(entry.percentLocked)}
+                            onClick={() => handleAdjustPercent(entry.id, 5)}
+                            className="flex-1 sm:flex-none rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 whitespace-nowrap"
+                          >
+                            +5%
                           </button>
 
                           <button
                             type="button"
-                            onClick={() => handleAdjustPercent(entry.id, 5)}
-                            className="rounded-md border border-emerald-500/25 bg-emerald-500/8 px-2 py-1 font-mono text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 active:scale-95 whitespace-nowrap"
+                            onClick={() => handleTogglePercentLock(entry.id)}
+                            title={
+                              entry.percentLocked
+                                ? '고정 해제 (밸런스 % 다시 수정)'
+                                : '현재 밸런스 % 고정'
+                            }
+                            aria-pressed={Boolean(entry.percentLocked)}
+                            className={`inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                              entry.percentLocked
+                                ? 'border-amber-400/70 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                                : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                            }`}
                           >
-                            +5%
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustPercent(entry.id, 10)}
-                            className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/20 active:scale-95 whitespace-nowrap"
-                          >
-                            +10%
+                            {entry.percentLocked ? (
+                              <>
+                                <Lock className="h-3 w-3" />
+                                고정됨
+                              </>
+                            ) : (
+                              <>
+                                <Unlock className="h-3 w-3" />
+                                고정
+                              </>
+                            )}
                           </button>
                         </div>
 

@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock,
   Flame,
+  GripVertical,
   Lock,
   Pencil,
   Plus,
@@ -177,6 +178,14 @@ export const DamageBetView: React.FC = () => {
   const [newDamage, setNewDamage] = useState('');
   const [newPercentDraft, setNewPercentDraft] = useState('');
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+
+  // Drag-and-drop reordering state for scoreboard rows
+  const [draggedEntryId, setDraggedEntryId] = useState<string | null>(null);
+  const [dragOverEntryId, setDragOverEntryId] = useState<string | null>(null);
+  const touchDragRef = useRef<{
+    draggedId: string | null;
+    overId: string | null;
+  }>({ draggedId: null, overId: null });
 
   // Roster panel UI state (strictly local UI view state)
   const [rosterSort, setRosterSort] = useState<DamageRosterSort>('recent');
@@ -1028,6 +1037,45 @@ export const DamageBetView: React.FC = () => {
     }
   };
 
+  const handleReorderEntries = async (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    const fromIdx = entries.findIndex((e) => e.id === fromId);
+    const toIdx = entries.findIndex((e) => e.id === toId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const reordered = [...entries];
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
+
+    // Optimistic local update for snappy feedback
+    setEntries(
+      reordered.map((entry, idx) => ({
+        ...entry,
+        orderIndex: clampOrderIndex(idx),
+      }))
+    );
+
+    try {
+      const batch = writeBatch(db);
+      let hasChanges = false;
+      reordered.forEach((entry, idx) => {
+        const nextOrder = clampOrderIndex(idx);
+        if (entry.orderIndex !== nextOrder) {
+          hasChanges = true;
+          batch.update(doc(db, ENTRIES_COLLECTION, entry.id), {
+            orderIndex: nextOrder,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+      if (hasChanges) {
+        await batch.commit();
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, ENTRIES_COLLECTION);
+    }
+  };
+
   const rankedCount = computedMap.rankedPool.length;
   const maxRankValue = useMemo(() => {
     let max = 0;
@@ -1844,7 +1892,7 @@ export const DamageBetView: React.FC = () => {
             </div>
           ) : (
             <div className="divide-y divide-slate-800/70">
-              {entries.map((entry) => {
+              {entries.map((entry, entryIndex) => {
                 const effNick =
                   nicknameDrafts[entry.id] !== undefined
                     ? nicknameDrafts[entry.id]
@@ -1874,16 +1922,131 @@ export const DamageBetView: React.FC = () => {
                   calc.rank === maxRankValue &&
                   calc.rank !== 1;
 
+                const isDragging = draggedEntryId === entry.id;
+                const isDragOver =
+                  dragOverEntryId === entry.id &&
+                  draggedEntryId !== null &&
+                  draggedEntryId !== entry.id;
+                const draggedIdx = draggedEntryId
+                  ? entries.findIndex((e) => e.id === draggedEntryId)
+                  : -1;
+                const dropEdgeClass = isDragOver
+                  ? draggedIdx > entryIndex
+                    ? 'shadow-[inset_0_2px_0_0_rgba(251,191,36,0.95)] bg-amber-500/[0.08]'
+                    : 'shadow-[inset_0_-2px_0_0_rgba(251,191,36,0.95)] bg-amber-500/[0.08]'
+                  : '';
+
                 return (
                   <div
                     key={entry.id}
+                    data-damage-entry-id={entry.id}
+                    draggable
+                    onDragStart={(e) => {
+                      const targetEl = e.target as HTMLElement | null;
+                      if (
+                        targetEl &&
+                        !targetEl.closest('[data-drag-handle="true"]') &&
+                        targetEl.closest('input, button, select, textarea')
+                      ) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', entry.id);
+                      setDraggedEntryId(entry.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!draggedEntryId) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverEntryId !== entry.id) {
+                        setDragOverEntryId(entry.id);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const fromId =
+                        draggedEntryId || e.dataTransfer.getData('text/plain');
+                      setDraggedEntryId(null);
+                      setDragOverEntryId(null);
+                      if (fromId && fromId !== entry.id) {
+                        void handleReorderEntries(fromId, entry.id);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedEntryId(null);
+                      setDragOverEntryId(null);
+                    }}
                     className={`p-3.5 sm:px-5 sm:py-3.5 transition-colors hover:bg-slate-800/20 ${
                       calc.rank === 1 ? 'bg-amber-500/[0.04]' : ''
-                    }`}
+                    } ${isDragging ? 'opacity-45 bg-slate-800/40' : ''} ${dropEdgeClass}`}
                   >
                     <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
-                      {/* Rank Badge + Editable Nickname + Delete */}
-                      <div className="flex items-center gap-2.5 min-w-0 xl:w-[220px] shrink-0">
+                      {/* Drag Handle + Rank Badge + Editable Nickname + Delete */}
+                      <div className="flex items-center gap-2 min-w-0 xl:w-[235px] shrink-0">
+                        <div
+                          data-drag-handle="true"
+                          title="드래그하여 위·아래 순서 이동"
+                          aria-label={`${entry.nickname} 순서 이동 핸들`}
+                          onTouchStart={(e) => {
+                            if (e.touches.length !== 1) return;
+                            touchDragRef.current = {
+                              draggedId: entry.id,
+                              overId: entry.id,
+                            };
+                            setDraggedEntryId(entry.id);
+                            setDragOverEntryId(entry.id);
+                          }}
+                          onTouchMove={(e) => {
+                            if (
+                              !touchDragRef.current.draggedId ||
+                              e.touches.length !== 1
+                            ) {
+                              return;
+                            }
+                            const touch = e.touches[0];
+                            const el = document.elementFromPoint(
+                              touch.clientX,
+                              touch.clientY
+                            ) as HTMLElement | null;
+                            const row = el?.closest(
+                              '[data-damage-entry-id]'
+                            ) as HTMLElement | null;
+                            const targetId =
+                              row?.getAttribute('data-damage-entry-id') ?? null;
+                            if (
+                              targetId &&
+                              targetId !== touchDragRef.current.overId
+                            ) {
+                              touchDragRef.current.overId = targetId;
+                              setDragOverEntryId(targetId);
+                            }
+                          }}
+                          onTouchEnd={() => {
+                            const { draggedId, overId } = touchDragRef.current;
+                            touchDragRef.current = {
+                              draggedId: null,
+                              overId: null,
+                            };
+                            setDraggedEntryId(null);
+                            setDragOverEntryId(null);
+                            if (draggedId && overId && draggedId !== overId) {
+                              void handleReorderEntries(draggedId, overId);
+                            }
+                          }}
+                          onTouchCancel={() => {
+                            touchDragRef.current = {
+                              draggedId: null,
+                              overId: null,
+                            };
+                            setDraggedEntryId(null);
+                            setDragOverEntryId(null);
+                          }}
+                          className="flex h-8 w-6 shrink-0 cursor-grab active:cursor-grabbing items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-800 hover:text-amber-300 touch-none select-none"
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </div>
+
                         <div
                           className={`flex h-9 w-12 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums ${getRankBadgeStyle(
                             calc.rank

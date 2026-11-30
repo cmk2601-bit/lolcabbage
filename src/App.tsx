@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
+  Flame,
   History,
   LogIn,
   LogOut,
@@ -11,6 +12,7 @@ import {
 import { AdminPasscodeModal } from './components/AdminPasscodeModal';
 import { AdminView } from './components/AdminView';
 import { LoginScreen, SignupScreen } from './components/AuthGate';
+import { DamageBetView } from './components/DamageBetView';
 import { DraftWorkspace } from './components/DraftWorkspace';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { OwnProfilePopover } from './components/OwnProfilePopover';
@@ -175,6 +177,17 @@ export function App() {
               }`}
             >
               팀 드래프트
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectTab('damage')}
+              className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                effectiveTab === 'damage'
+                  ? 'border-amber-400 text-slate-100'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              딜량내기
             </button>
             <button
               type="button"
@@ -348,6 +361,8 @@ export function App() {
           />
         )}
 
+        {effectiveTab === 'damage' && <DamageBetView />}
+
         {effectiveTab === 'stats' && (
           <PlayerStatsView
             players={state.players}
@@ -447,7 +462,7 @@ export function App() {
       >
         <div
           className={`grid h-14 items-center ${
-            isAdmin ? 'grid-cols-4' : 'grid-cols-3'
+            isAdmin ? 'grid-cols-5' : 'grid-cols-4'
           }`}
         >
           <button
@@ -460,8 +475,23 @@ export function App() {
             }`}
           >
             <Users className="h-5 w-5" />
-            <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
-              팀 드래프트
+            <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
+              드래프트
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectTab('damage')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+              effectiveTab === 'damage'
+                ? 'text-amber-400'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Flame className="h-5 w-5" />
+            <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
+              딜량내기
             </span>
           </button>
 
@@ -475,8 +505,8 @@ export function App() {
             }`}
           >
             <BarChart3 className="h-5 w-5" />
-            <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
-              개인 승률 ({state.players.length})
+            <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
+              승률 ({state.players.length})
             </span>
           </button>
 
@@ -490,7 +520,7 @@ export function App() {
             }`}
           >
             <History className="h-5 w-5" />
-            <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+            <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
               전적 ({state.matches.length})
             </span>
           </button>
@@ -506,7 +536,7 @@ export function App() {
               }`}
             >
               <Shield className="h-5 w-5" />
-              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+              <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
                 관리자
               </span>
             </button>

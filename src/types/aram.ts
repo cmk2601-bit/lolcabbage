@@ -82,7 +82,7 @@ export type RpsChoice = 'rock' | 'paper' | 'scissors';
 
 export type DraftPickMode = 'alternating' | 'snake';
 
-export type SharedTab = 'draft' | 'stats' | 'history';
+export type SharedTab = 'draft' | 'damage' | 'stats' | 'history';
 
 export type SharedOverlay = '' | 'mode' | 'rps';
 

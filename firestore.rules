@@ -170,6 +170,35 @@ service cloud.firestore {
         data.lastSeenAt is timestamp;
     }
 
+    function isValidDamageRosterMember(data) {
+      return data.keys().hasAll(['roomId', 'name', 'nickname', 'grade', 'status', 'percentOffset', 'percentLocked', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['roomId', 'name', 'nickname', 'grade', 'status', 'percentOffset', 'percentLocked', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.roomId == 'main' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 30 &&
+        data.nickname is string && data.nickname.size() <= 30 &&
+        isValidGrade(data.grade) &&
+        data.status in ['participant', 'waitlist', 'excluded'] &&
+        data.percentOffset is number && data.percentOffset >= -100 && data.percentOffset <= 500 &&
+        data.percentLocked is bool &&
+        data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDamageBetEntry(data) {
+      return data.keys().hasAll(['roomId', 'rosterId', 'nickname', 'baseDamage', 'percentOffset', 'percentLocked', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['roomId', 'rosterId', 'nickname', 'baseDamage', 'percentOffset', 'percentLocked', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.roomId == 'main' &&
+        isValidOptionalId(data.rosterId) &&
+        data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40 &&
+        data.baseDamage is string && data.baseDamage.size() <= 8 && data.baseDamage.matches('^[0-9]*$') &&
+        data.percentOffset is number && data.percentOffset >= -100 && data.percentOffset <= 500 &&
+        data.percentLocked is bool &&
+        data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Connection test document (read-only ping)
     match /test/connection {
       allow get: if true;
@@ -324,6 +353,36 @@ service cloud.firestore {
         incoming().lastSeenAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['online', 'lastSeenAt']);
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Independent Damage Bet Roster (No PII — open real-time collaboration, completely separate from Team Draft)
+    match /damageRoster/{memberId} {
+      allow get: if isValidId(memberId);
+      allow list: if existing().roomId == 'main';
+      allow create: if isValidId(memberId) && isValidDamageRosterMember(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId) && isValidDamageRosterMember(incoming()) &&
+        incoming().roomId == existing().roomId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'grade', 'status', 'percentOffset', 'percentLocked', 'orderIndex', 'updatedAt']);
+      allow delete: if isValidId(memberId);
+    }
+
+    // Independent Damage Bet Scoreboard Entries (No PII — open real-time collaboration)
+    match /damageEntries/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if existing().roomId == 'main';
+      allow create: if isValidId(entryId) && isValidDamageBetEntry(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isValidDamageBetEntry(incoming()) &&
+        incoming().roomId == existing().roomId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rosterId', 'nickname', 'baseDamage', 'percentOffset', 'percentLocked', 'orderIndex', 'updatedAt']);
+      allow delete: if isValidId(entryId);
     }
   }
 }

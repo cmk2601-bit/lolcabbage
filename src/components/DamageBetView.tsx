@@ -18,6 +18,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import { Grade } from '../types/aram';
 import { formatPlayerDisplayName, getGradeScore } from '../utils/grades';
 import {
@@ -35,23 +49,27 @@ interface DamageRosterPlayer {
   nickname: string;
   grade: Grade;
   status: DamageRosterStatus;
-  percentOffset?: number;
-  percentLocked?: boolean;
+  percentOffset: number;
+  percentLocked: boolean;
+  orderIndex: number;
   createdAt: number;
 }
 
 interface DamageBetEntry {
   id: string;
-  rosterId?: string;
+  rosterId: string;
   nickname: string;
   baseDamage: string;
   percentOffset: number;
-  percentLocked?: boolean;
+  percentLocked: boolean;
+  orderIndex: number;
+  createdAt: number;
 }
 
 const MAX_PARTICIPANTS = 10;
-const ROSTER_STORAGE_KEY = 'aram_damage_bet_roster_v2';
-const ENTRIES_STORAGE_KEY = 'aram_damage_bet_entries_v2';
+const ROOM_ID = 'main';
+const ROSTER_COLLECTION = 'damageRoster';
+const ENTRIES_COLLECTION = 'damageEntries';
 
 const VALID_GRADES = new Set<Grade>(['1', '2', '3', '4', '5']);
 const VALID_STATUSES = new Set<DamageRosterStatus>([
@@ -59,6 +77,25 @@ const VALID_STATUSES = new Set<DamageRosterStatus>([
   'waitlist',
   'excluded',
 ]);
+
+function tsToMillis(val: unknown): number {
+  if (val instanceof Timestamp) return val.toMillis();
+  if (
+    val &&
+    typeof val === 'object' &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  return Date.now();
+}
+
+function clampOrderIndex(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1_000_000, Math.round(value)));
+}
 
 function parseDamageValue(raw: string): number {
   const digits = raw.replace(/[^0-9]/g, '');
@@ -105,98 +142,43 @@ function formatPercentInputDisplay(value: number): string {
   return String(value);
 }
 
-function computeAdjustedDamage(baseDamage: number, percentOffset: number): number {
+function computeAdjustedDamage(
+  baseDamage: number,
+  percentOffset: number
+): number {
   if (baseDamage <= 0) return 0;
   const multiplier = Math.max(0, 1 + percentOffset / 100);
   return Math.round(baseDamage * multiplier);
 }
 
-function loadSavedRoster(): DamageRosterPlayer[] {
-  try {
-    const raw = localStorage.getItem(ROSTER_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item): item is DamageRosterPlayer =>
-          item &&
-          typeof item === 'object' &&
-          typeof item.id === 'string' &&
-          typeof item.name === 'string'
-      )
-      .map((item) => ({
-        id: item.id,
-        name: item.name.slice(0, 30),
-        nickname:
-          typeof item.nickname === 'string' ? item.nickname.slice(0, 30) : '',
-        grade: VALID_GRADES.has(item.grade) ? item.grade : '3',
-        status: VALID_STATUSES.has(item.status) ? item.status : 'waitlist',
-        percentOffset:
-          typeof item.percentOffset === 'number' &&
-          Number.isFinite(item.percentOffset)
-            ? clampPercentOffset(item.percentOffset)
-            : 0,
-        percentLocked: Boolean(item.percentLocked),
-        createdAt:
-          typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
-            ? item.createdAt
-            : Date.now(),
-      }));
-  } catch {
-    return [];
-  }
-}
-
-function loadSavedEntries(): DamageBetEntry[] {
-  try {
-    const raw = localStorage.getItem(ENTRIES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item): item is DamageBetEntry =>
-          item &&
-          typeof item === 'object' &&
-          typeof item.id === 'string' &&
-          typeof item.nickname === 'string'
-      )
-      .map((item) => ({
-        id: item.id,
-        rosterId: typeof item.rosterId === 'string' ? item.rosterId : undefined,
-        nickname: item.nickname.slice(0, 40),
-        baseDamage:
-          typeof item.baseDamage === 'string'
-            ? item.baseDamage.replace(/[^0-9]/g, '').slice(0, 8)
-            : '',
-        percentOffset:
-          typeof item.percentOffset === 'number' &&
-          Number.isFinite(item.percentOffset)
-            ? clampPercentOffset(item.percentOffset)
-            : 0,
-        percentLocked: Boolean(item.percentLocked),
-      }));
-  } catch {
-    return [];
-  }
+function makeDocId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export const DamageBetView: React.FC = () => {
-  // Completely independent local roster (never shares participants or tiers with Team Draft)
-  const [roster, setRoster] = useState<DamageRosterPlayer[]>(loadSavedRoster);
+  // Real-time Firestore state (completely separate from Team Draft roster & tiers)
+  const [roster, setRoster] = useState<DamageRosterPlayer[]>([]);
+  const [entries, setEntries] = useState<DamageBetEntry[]>([]);
+  const [loadedRoster, setLoadedRoster] = useState(false);
+  const [loadedEntries, setLoadedEntries] = useState(false);
 
-  // Damage Bet Board state (strictly local per browser)
-  const [entries, setEntries] = useState<DamageBetEntry[]>(loadSavedEntries);
+  // Local typing drafts so live keystrokes stay smooth while syncing in real time
+  const [nicknameDrafts, setNicknameDrafts] = useState<Record<string, string>>(
+    {}
+  );
+  const [damageDrafts, setDamageDrafts] = useState<Record<string, string>>({});
   const [percentDrafts, setPercentDrafts] = useState<Record<string, string>>(
     {}
   );
+  const debounceTimersRef = useRef<Record<string, number>>({});
+
+  // Manual entry add form
   const [newNickname, setNewNickname] = useState('');
   const [newDamage, setNewDamage] = useState('');
   const [newPercentDraft, setNewPercentDraft] = useState('');
   const [confirmResetAll, setConfirmResetAll] = useState(false);
 
-  // Roster panel UI state
+  // Roster panel UI state (strictly local UI view state)
   const [rosterSort, setRosterSort] = useState<DamageRosterSort>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [excludedOpen, setExcludedOpen] = useState(false);
@@ -215,21 +197,138 @@ export const DamageBetView: React.FC = () => {
   const guestNameRef = useRef<HTMLInputElement>(null);
   const newNickRef = useRef<HTMLInputElement>(null);
 
+  // Cleanup pending debounce timers on unmount
   useEffect(() => {
-    try {
-      localStorage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(roster));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [roster]);
+    const timers = debounceTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
+  // Real-time listener: /damageRoster
   useEffect(() => {
-    try {
-      localStorage.setItem(ENTRIES_STORAGE_KEY, JSON.stringify(entries));
-    } catch {
-      // Ignore storage quota errors
+    const q = query(
+      collection(db, ROSTER_COLLECTION),
+      where('roomId', '==', ROOM_ID)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: DamageRosterPlayer[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const grade = VALID_GRADES.has(data.grade as Grade)
+              ? (data.grade as Grade)
+              : '3';
+            const status = VALID_STATUSES.has(data.status as DamageRosterStatus)
+              ? (data.status as DamageRosterStatus)
+              : 'waitlist';
+            return {
+              id: d.id,
+              name:
+                typeof data.name === 'string' ? data.name.slice(0, 30) : '이름없음',
+              nickname:
+                typeof data.nickname === 'string'
+                  ? data.nickname.slice(0, 30)
+                  : '',
+              grade,
+              status,
+              percentOffset:
+                typeof data.percentOffset === 'number'
+                  ? clampPercentOffset(data.percentOffset)
+                  : 0,
+              percentLocked: Boolean(data.percentLocked),
+              orderIndex:
+                typeof data.orderIndex === 'number'
+                  ? clampOrderIndex(data.orderIndex)
+                  : 0,
+              createdAt: tsToMillis(data.createdAt),
+            };
+          })
+          .sort((a, b) => {
+            if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
+            return a.createdAt - b.createdAt;
+          });
+        setRoster(list);
+        setLoadedRoster(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, ROSTER_COLLECTION);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Real-time listener: /damageEntries
+  useEffect(() => {
+    const q = query(
+      collection(db, ENTRIES_COLLECTION),
+      where('roomId', '==', ROOM_ID)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: DamageBetEntry[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              rosterId:
+                typeof data.rosterId === 'string'
+                  ? data.rosterId.slice(0, 128)
+                  : '',
+              nickname:
+                typeof data.nickname === 'string'
+                  ? data.nickname.slice(0, 40)
+                  : '',
+              baseDamage:
+                typeof data.baseDamage === 'string'
+                  ? data.baseDamage.replace(/[^0-9]/g, '').slice(0, 8)
+                  : '',
+              percentOffset:
+                typeof data.percentOffset === 'number'
+                  ? clampPercentOffset(data.percentOffset)
+                  : 0,
+              percentLocked: Boolean(data.percentLocked),
+              orderIndex:
+                typeof data.orderIndex === 'number'
+                  ? clampOrderIndex(data.orderIndex)
+                  : 0,
+              createdAt: tsToMillis(data.createdAt),
+            };
+          })
+          .sort((a, b) => {
+            if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
+            return a.createdAt - b.createdAt;
+          });
+        setEntries(list);
+        setLoadedEntries(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, ENTRIES_COLLECTION);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const scheduleDebounced = (key: string, fn: () => void, delayMs = 240) => {
+    const prev = debounceTimersRef.current[key];
+    if (prev !== undefined) {
+      window.clearTimeout(prev);
     }
-  }, [entries]);
+    debounceTimersRef.current[key] = window.setTimeout(() => {
+      delete debounceTimersRef.current[key];
+      fn();
+    }, delayMs);
+  };
+
+  const cancelDebounced = (key: string) => {
+    const prev = debounceTimersRef.current[key];
+    if (prev !== undefined) {
+      window.clearTimeout(prev);
+      delete debounceTimersRef.current[key];
+    }
+  };
 
   const participantPlayers = useMemo(
     () => roster.filter((p) => p.status === 'participant'),
@@ -248,68 +347,125 @@ export const DamageBetView: React.FC = () => {
 
   const isParticipantListFull = participantPlayers.length >= MAX_PARTICIPANTS;
 
+  const nextRosterOrderIndex = useMemo(() => {
+    if (roster.length === 0) return 0;
+    return clampOrderIndex(
+      Math.max(...roster.map((r) => r.orderIndex)) + 1
+    );
+  }, [roster]);
+
+  const nextEntryOrderIndex = useMemo(() => {
+    if (entries.length === 0) return 0;
+    return clampOrderIndex(
+      Math.max(...entries.map((e) => e.orderIndex)) + 1
+    );
+  }, [entries]);
+
   const startEditingPlayer = (player: DamageRosterPlayer) => {
     setEditingPlayerId(player.id);
     setEditName(player.name);
     setEditNickname(player.nickname);
   };
 
-  const saveEditingPlayer = (player: DamageRosterPlayer) => {
+  const saveEditingPlayer = async (player: DamageRosterPlayer) => {
     const cleanName = editName.trim().slice(0, 30);
     const cleanNick = editNickname.trim().slice(0, 30);
-    if (cleanName) {
-      setRoster((prev) =>
-        prev.map((p) =>
-          p.id === player.id
-            ? { ...p, name: cleanName, nickname: cleanNick }
-            : p
-        )
+    setEditingPlayerId(null);
+    if (!cleanName) return;
+
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, ROSTER_COLLECTION, player.id), {
+        name: cleanName,
+        nickname: cleanNick,
+        updatedAt: serverTimestamp(),
+      });
+      const nextLabel = formatPlayerDisplayName(cleanName, cleanNick).slice(
+        0,
+        40
       );
-      const nextLabel = formatPlayerDisplayName(cleanName, cleanNick);
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.rosterId === player.id ? { ...e, nickname: nextLabel } : e
-        )
+      entries
+        .filter((e) => e.rosterId === player.id)
+        .forEach((e) => {
+          batch.update(doc(db, ENTRIES_COLLECTION, e.id), {
+            nickname: nextLabel,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `${ROSTER_COLLECTION}/${player.id}`
       );
     }
-    setEditingPlayerId(null);
   };
 
-  const handleUpdateRosterGrade = (playerId: string, nextGrade: Grade) => {
-    setRoster((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, grade: nextGrade } : p))
-    );
+  const handleUpdateRosterGrade = async (playerId: string, nextGrade: Grade) => {
+    try {
+      await updateDoc(doc(db, ROSTER_COLLECTION, playerId), {
+        grade: nextGrade,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `${ROSTER_COLLECTION}/${playerId}`
+      );
+    }
   };
 
-  const handleSetRosterStatus = (
+  const handleSetRosterStatus = async (
     playerId: string,
     nextStatus: DamageRosterStatus
   ) => {
-    setRoster((prev) => {
-      if (nextStatus === 'participant') {
-        const currentParticipants = prev.filter(
-          (p) => p.status === 'participant' && p.id !== playerId
-        ).length;
-        if (currentParticipants >= MAX_PARTICIPANTS) return prev;
-      }
-      return prev.map((p) =>
-        p.id === playerId ? { ...p, status: nextStatus } : p
+    if (nextStatus === 'participant') {
+      const currentParticipants = roster.filter(
+        (p) => p.status === 'participant' && p.id !== playerId
+      ).length;
+      if (currentParticipants >= MAX_PARTICIPANTS) return;
+    }
+    try {
+      await updateDoc(doc(db, ROSTER_COLLECTION, playerId), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `${ROSTER_COLLECTION}/${playerId}`
       );
-    });
+    }
   };
 
-  const handleDeleteRosterPlayer = (playerId: string) => {
-    setRoster((prev) => prev.filter((p) => p.id !== playerId));
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.rosterId === playerId ? { ...e, rosterId: undefined } : e
-      )
-    );
+  const handleDeleteRosterPlayer = async (playerId: string) => {
     if (editingPlayerId === playerId) setEditingPlayerId(null);
     if (confirmDeleteId === playerId) setConfirmDeleteId(null);
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, ROSTER_COLLECTION, playerId));
+      entries
+        .filter((e) => e.rosterId === playerId)
+        .forEach((e) => {
+          batch.update(doc(db, ENTRIES_COLLECTION, e.id), {
+            rosterId: '',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        `${ROSTER_COLLECTION}/${playerId}`
+      );
+    }
   };
 
-  const handleAddGuestSubmit = (e: React.FormEvent) => {
+  const handleAddGuestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = guestName.trim().slice(0, 30);
     const cleanNick = guestNickname.trim().slice(0, 30);
@@ -320,19 +476,31 @@ export const DamageBetView: React.FC = () => {
         ? 'participant'
         : 'waitlist';
 
-    const newMember: DamageRosterPlayer = {
-      id: `dmg_p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      name: cleanName,
-      nickname: cleanNick,
-      grade: guestGrade,
-      status: assignedStatus,
-      createdAt: Date.now(),
-    };
-
-    setRoster((prev) => [...prev, newMember]);
+    const newId = makeDocId('dmg_p');
     setGuestName('');
     setGuestNickname('');
     guestNameRef.current?.focus();
+
+    try {
+      await setDoc(doc(db, ROSTER_COLLECTION, newId), {
+        roomId: ROOM_ID,
+        name: cleanName,
+        nickname: cleanNick,
+        grade: guestGrade,
+        status: assignedStatus,
+        percentOffset: 0,
+        percentLocked: false,
+        orderIndex: nextRosterOrderIndex,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.CREATE,
+        `${ROSTER_COLLECTION}/${newId}`
+      );
+    }
   };
 
   const filteredParticipants = useMemo(() => {
@@ -362,16 +530,6 @@ export const DamageBetView: React.FC = () => {
     [entries]
   );
 
-  const syncRosterBalance = (
-    rosterId: string | undefined,
-    patch: Partial<Pick<DamageRosterPlayer, 'percentOffset' | 'percentLocked'>>
-  ) => {
-    if (!rosterId) return;
-    setRoster((prev) =>
-      prev.map((p) => (p.id === rosterId ? { ...p, ...patch } : p))
-    );
-  };
-
   const clearPercentDraft = (id: string) => {
     setPercentDrafts((prev) => {
       if (!(id in prev)) return prev;
@@ -381,191 +539,420 @@ export const DamageBetView: React.FC = () => {
     });
   };
 
-  const handleManualAddEntry = (e: React.FormEvent) => {
+  const clearDamageDraft = (id: string) => {
+    setDamageDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const clearNicknameDraft = (id: string) => {
+    setNicknameDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const persistEntryPatch = async (
+    entry: DamageBetEntry,
+    patch: Partial<{
+      nickname: string;
+      baseDamage: string;
+      percentOffset: number;
+      percentLocked: boolean;
+    }>
+  ) => {
+    const entryUpdate: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (patch.nickname !== undefined) {
+      const cleanNick = patch.nickname.trim().slice(0, 40);
+      if (!cleanNick) return;
+      entryUpdate.nickname = cleanNick;
+    }
+    if (patch.baseDamage !== undefined) {
+      entryUpdate.baseDamage = patch.baseDamage
+        .replace(/[^0-9]/g, '')
+        .slice(0, 8);
+    }
+    if (patch.percentOffset !== undefined) {
+      entryUpdate.percentOffset = clampPercentOffset(patch.percentOffset);
+    }
+    if (patch.percentLocked !== undefined) {
+      entryUpdate.percentLocked = Boolean(patch.percentLocked);
+    }
+
+    const shouldSyncRoster =
+      Boolean(entry.rosterId) &&
+      roster.some((r) => r.id === entry.rosterId) &&
+      (patch.percentOffset !== undefined || patch.percentLocked !== undefined);
+
+    try {
+      if (shouldSyncRoster) {
+        const batch = writeBatch(db);
+        batch.update(doc(db, ENTRIES_COLLECTION, entry.id), entryUpdate);
+        const rosterUpdate: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+        if (patch.percentOffset !== undefined) {
+          rosterUpdate.percentOffset = clampPercentOffset(patch.percentOffset);
+        }
+        if (patch.percentLocked !== undefined) {
+          rosterUpdate.percentLocked = Boolean(patch.percentLocked);
+        }
+        batch.update(doc(db, ROSTER_COLLECTION, entry.rosterId), rosterUpdate);
+        await batch.commit();
+      } else {
+        await updateDoc(doc(db, ENTRIES_COLLECTION, entry.id), entryUpdate);
+      }
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `${ENTRIES_COLLECTION}/${entry.id}`
+      );
+    }
+  };
+
+  const handleManualAddEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNick = newNickname.trim().slice(0, 40);
     if (!cleanNick) return;
     const cleanDigits = newDamage.replace(/[^0-9]/g, '').slice(0, 8);
     const parsedPct = parsePercentDraft(newPercentDraft);
     const initialPct = parsedPct ?? 0;
-    const id = `dmg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    setEntries((prev) => [
-      ...prev,
-      {
-        id,
-        nickname: cleanNick,
-        baseDamage: cleanDigits,
-        percentOffset: initialPct,
-        percentLocked: parsedPct !== null && initialPct !== 0,
-      },
-    ]);
+    const newId = makeDocId('dmg_e');
+
     setNewNickname('');
     setNewDamage('');
     setNewPercentDraft('');
     newNickRef.current?.focus();
+
+    try {
+      await setDoc(doc(db, ENTRIES_COLLECTION, newId), {
+        roomId: ROOM_ID,
+        rosterId: '',
+        nickname: cleanNick,
+        baseDamage: cleanDigits,
+        percentOffset: initialPct,
+        percentLocked: parsedPct !== null && initialPct !== 0,
+        orderIndex: nextEntryOrderIndex,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.CREATE,
+        `${ENTRIES_COLLECTION}/${newId}`
+      );
+    }
   };
 
-  const handleToggleRosterPlayerInBoard = (player: DamageRosterPlayer) => {
-    const exists = entries.some((e) => e.rosterId === player.id);
-    if (exists) {
-      setEntries((prev) => prev.filter((e) => e.rosterId !== player.id));
+  const handleToggleRosterPlayerInBoard = async (
+    player: DamageRosterPlayer
+  ) => {
+    const existing = entries.find((e) => e.rosterId === player.id);
+    if (existing) {
+      try {
+        await deleteDoc(doc(db, ENTRIES_COLLECTION, existing.id));
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `${ENTRIES_COLLECTION}/${existing.id}`
+        );
+      }
       return;
     }
-    const label = formatPlayerDisplayName(player.name, player.nickname);
-    const id = `dmg_${player.id}_${Date.now().toString(36)}`;
-    setEntries((prev) => [
-      ...prev,
-      {
-        id,
+
+    const label = formatPlayerDisplayName(player.name, player.nickname).slice(
+      0,
+      40
+    );
+    const newId = makeDocId('dmg_e');
+    try {
+      await setDoc(doc(db, ENTRIES_COLLECTION, newId), {
+        roomId: ROOM_ID,
         rosterId: player.id,
         nickname: label,
         baseDamage: '',
-        percentOffset: player.percentOffset ?? 0,
+        percentOffset: clampPercentOffset(player.percentOffset),
         percentLocked: Boolean(player.percentLocked),
-      },
-    ]);
+        orderIndex: nextEntryOrderIndex,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.CREATE,
+        `${ENTRIES_COLLECTION}/${newId}`
+      );
+    }
   };
 
-  const handleImportParticipants = () => {
+  const handleImportParticipants = async () => {
     if (participantPlayers.length === 0) return;
-    setEntries((prev) => {
-      const existingRosterIds = new Set(
-        prev.map((e) => e.rosterId).filter(Boolean)
+    const existingRosterIds = new Set(
+      entries.map((e) => e.rosterId).filter(Boolean)
+    );
+    const existingNicks = new Set(
+      entries.map((e) => e.nickname.trim().toLowerCase())
+    );
+    const toAdd = participantPlayers.filter((p) => {
+      const label = formatPlayerDisplayName(p.name, p.nickname).slice(0, 40);
+      return (
+        !existingRosterIds.has(p.id) &&
+        !existingNicks.has(label.trim().toLowerCase())
       );
-      const existingNicks = new Set(
-        prev.map((e) => e.nickname.trim().toLowerCase())
-      );
-      const additions: DamageBetEntry[] = [];
-      for (const p of participantPlayers) {
-        const label = formatPlayerDisplayName(p.name, p.nickname);
-        if (
-          existingRosterIds.has(p.id) ||
-          existingNicks.has(label.trim().toLowerCase())
-        ) {
-          continue;
-        }
-        additions.push({
-          id: `dmg_${p.id}_${Math.random().toString(36).slice(2, 6)}`,
+    });
+    if (toAdd.length === 0) return;
+
+    try {
+      const batch = writeBatch(db);
+      let order = nextEntryOrderIndex;
+      for (const p of toAdd) {
+        const label = formatPlayerDisplayName(p.name, p.nickname).slice(0, 40);
+        const newId = makeDocId('dmg_e');
+        batch.set(doc(db, ENTRIES_COLLECTION, newId), {
+          roomId: ROOM_ID,
           rosterId: p.id,
           nickname: label,
           baseDamage: '',
-          percentOffset: p.percentOffset ?? 0,
+          percentOffset: clampPercentOffset(p.percentOffset),
           percentLocked: Boolean(p.percentLocked),
+          orderIndex: clampOrderIndex(order++),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
       }
-      return additions.length > 0 ? [...prev, ...additions] : prev;
-    });
-  };
-
-  const handleUpdateEntry = (
-    id: string,
-    patch: Partial<
-      Pick<
-        DamageBetEntry,
-        'nickname' | 'baseDamage' | 'percentOffset' | 'percentLocked'
-      >
-    >
-  ) => {
-    const target = entries.find((e) => e.id === id);
-    setEntries((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, ...patch } : e))
-    );
-    if (
-      target?.rosterId &&
-      ('percentOffset' in patch || 'percentLocked' in patch)
-    ) {
-      const rosterPatch: Partial<
-        Pick<DamageRosterPlayer, 'percentOffset' | 'percentLocked'>
-      > = {};
-      if ('percentOffset' in patch && patch.percentOffset !== undefined) {
-        rosterPatch.percentOffset = patch.percentOffset;
-      }
-      if ('percentLocked' in patch) {
-        rosterPatch.percentLocked = patch.percentLocked;
-      }
-      syncRosterBalance(target.rosterId, rosterPatch);
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, ENTRIES_COLLECTION);
     }
   };
 
-  const handleAdjustPercent = (id: string, delta: number) => {
-    const target = entries.find((e) => e.id === id);
-    if (!target || target.percentLocked) return;
-    const next = clampPercentOffset(target.percentOffset + delta);
-    clearPercentDraft(id);
-    handleUpdateEntry(id, { percentOffset: next });
+  const handleNicknameChange = (entry: DamageBetEntry, raw: string) => {
+    const val = raw.slice(0, 40);
+    setNicknameDrafts((prev) => ({ ...prev, [entry.id]: val }));
+    const clean = val.trim();
+    if (clean) {
+      scheduleDebounced(`nick:${entry.id}`, () => {
+        void persistEntryPatch(entry, { nickname: clean });
+      });
+    }
   };
 
-  const handlePercentInputChange = (id: string, raw: string) => {
-    const target = entries.find((e) => e.id === id);
-    if (!target || target.percentLocked) return;
+  const handleCommitNickname = (entry: DamageBetEntry) => {
+    cancelDebounced(`nick:${entry.id}`);
+    const draft = nicknameDrafts[entry.id];
+    clearNicknameDraft(entry.id);
+    if (draft === undefined) return;
+    const clean = draft.trim().slice(0, 40);
+    if (clean && clean !== entry.nickname) {
+      void persistEntryPatch(entry, { nickname: clean });
+    }
+  };
+
+  const handleDamageChange = (entry: DamageBetEntry, raw: string) => {
+    const digits = raw.replace(/[^0-9]/g, '').slice(0, 8);
+    setDamageDrafts((prev) => ({ ...prev, [entry.id]: digits }));
+    scheduleDebounced(`dmg:${entry.id}`, () => {
+      void persistEntryPatch(entry, { baseDamage: digits });
+    });
+  };
+
+  const handleCommitDamage = (entry: DamageBetEntry) => {
+    cancelDebounced(`dmg:${entry.id}`);
+    const draft = damageDrafts[entry.id];
+    clearDamageDraft(entry.id);
+    if (draft !== undefined && draft !== entry.baseDamage) {
+      void persistEntryPatch(entry, { baseDamage: draft });
+    }
+  };
+
+  const handleAdjustPercent = (entry: DamageBetEntry, delta: number) => {
+    if (entry.percentLocked) return;
+    cancelDebounced(`pct:${entry.id}`);
+    clearPercentDraft(entry.id);
+    const next = clampPercentOffset(entry.percentOffset + delta);
+    void persistEntryPatch(entry, { percentOffset: next });
+  };
+
+  const handlePercentInputChange = (entry: DamageBetEntry, raw: string) => {
+    if (entry.percentLocked) return;
     const clean = sanitizePercentDraft(raw);
-    setPercentDrafts((prev) => ({ ...prev, [id]: clean }));
+    setPercentDrafts((prev) => ({ ...prev, [entry.id]: clean }));
     const parsed = parsePercentDraft(clean);
     if (parsed !== null) {
-      handleUpdateEntry(id, { percentOffset: parsed });
+      scheduleDebounced(`pct:${entry.id}`, () => {
+        void persistEntryPatch(entry, { percentOffset: parsed });
+      });
     } else if (clean === '') {
-      handleUpdateEntry(id, { percentOffset: 0 });
+      scheduleDebounced(`pct:${entry.id}`, () => {
+        void persistEntryPatch(entry, { percentOffset: 0 });
+      });
     }
   };
 
-  const handleCommitPercentDraft = (id: string, lockAfterCommit = false) => {
-    const target = entries.find((e) => e.id === id);
-    if (!target) return;
-    const draft = percentDrafts[id];
+  const handleCommitPercentDraft = (
+    entry: DamageBetEntry,
+    lockAfterCommit = false
+  ) => {
+    cancelDebounced(`pct:${entry.id}`);
+    const draft = percentDrafts[entry.id];
     const nextVal =
       draft !== undefined
         ? parsePercentDraft(draft) ?? 0
-        : target.percentOffset;
-    clearPercentDraft(id);
-    handleUpdateEntry(id, {
-      percentOffset: nextVal,
-      ...(lockAfterCommit ? { percentLocked: true } : {}),
-    });
+        : entry.percentOffset;
+    clearPercentDraft(entry.id);
+    if (
+      nextVal !== entry.percentOffset ||
+      (lockAfterCommit && !entry.percentLocked)
+    ) {
+      void persistEntryPatch(entry, {
+        percentOffset: nextVal,
+        ...(lockAfterCommit ? { percentLocked: true } : {}),
+      });
+    }
   };
 
-  const handleTogglePercentLock = (id: string) => {
-    const target = entries.find((e) => e.id === id);
-    if (!target) return;
-    const draft = percentDrafts[id];
+  const handleTogglePercentLock = (entry: DamageBetEntry) => {
+    cancelDebounced(`pct:${entry.id}`);
+    const draft = percentDrafts[entry.id];
     const nextVal =
       draft !== undefined
         ? parsePercentDraft(draft) ?? 0
-        : target.percentOffset;
-    clearPercentDraft(id);
-    handleUpdateEntry(id, {
+        : entry.percentOffset;
+    clearPercentDraft(entry.id);
+    void persistEntryPatch(entry, {
       percentOffset: nextVal,
-      percentLocked: !target.percentLocked,
+      percentLocked: !entry.percentLocked,
     });
   };
 
-  const handleRemoveEntry = (id: string) => {
+  const handleRemoveEntry = async (id: string) => {
+    cancelDebounced(`nick:${id}`);
+    cancelDebounced(`dmg:${id}`);
+    cancelDebounced(`pct:${id}`);
+    clearNicknameDraft(id);
+    clearDamageDraft(id);
     clearPercentDraft(id);
-    setEntries((prev) => prev.filter((e) => e.id !== id));
+    try {
+      await deleteDoc(doc(db, ENTRIES_COLLECTION, id));
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        `${ENTRIES_COLLECTION}/${id}`
+      );
+    }
   };
 
-  const handleResetDamagesOnly = () => {
-    setEntries((prev) => prev.map((e) => ({ ...e, baseDamage: '' })));
+  const handleResetDamagesOnly = async () => {
+    if (entries.length === 0) return;
+    setDamageDrafts({});
+    try {
+      const batch = writeBatch(db);
+      entries.forEach((e) => {
+        cancelDebounced(`dmg:${e.id}`);
+        batch.update(doc(db, ENTRIES_COLLECTION, e.id), {
+          baseDamage: '',
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, ENTRIES_COLLECTION);
+    }
   };
 
-  const handleResetUnlockedPercents = () => {
+  const handleResetUnlockedPercents = async () => {
     setPercentDrafts({});
-    setEntries((prev) =>
-      prev.map((e) => (e.percentLocked ? e : { ...e, percentOffset: 0 }))
+    const unlockedEntries = entries.filter(
+      (e) => !e.percentLocked && e.percentOffset !== 0
     );
-    setRoster((prev) =>
-      prev.map((p) => (p.percentLocked ? p : { ...p, percentOffset: 0 }))
+    const unlockedRoster = roster.filter(
+      (p) => !p.percentLocked && p.percentOffset !== 0
     );
+    if (unlockedEntries.length === 0 && unlockedRoster.length === 0) return;
+
+    try {
+      const batch = writeBatch(db);
+      unlockedEntries.forEach((e) => {
+        cancelDebounced(`pct:${e.id}`);
+        batch.update(doc(db, ENTRIES_COLLECTION, e.id), {
+          percentOffset: 0,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      unlockedRoster.forEach((p) => {
+        batch.update(doc(db, ROSTER_COLLECTION, p.id), {
+          percentOffset: 0,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, ENTRIES_COLLECTION);
+    }
   };
 
-  const handleClearAllEntries = () => {
-    setPercentDrafts({});
-    setEntries([]);
+  const handleClearAllEntries = async () => {
     setConfirmResetAll(false);
+    setNicknameDrafts({});
+    setDamageDrafts({});
+    setPercentDrafts({});
+    if (entries.length === 0) return;
+    try {
+      const batch = writeBatch(db);
+      entries.forEach((e) => {
+        cancelDebounced(`nick:${e.id}`);
+        cancelDebounced(`dmg:${e.id}`);
+        cancelDebounced(`pct:${e.id}`);
+        batch.delete(doc(db, ENTRIES_COLLECTION, e.id));
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, ENTRIES_COLLECTION);
+    }
   };
+
+  // Effective live values (merging in-progress local drafts so UI stays instant)
+  const effectiveEntries = useMemo(
+    () =>
+      entries.map((e) => {
+        const effDamage =
+          damageDrafts[e.id] !== undefined ? damageDrafts[e.id] : e.baseDamage;
+        const pctDraft = percentDrafts[e.id];
+        const parsedDraftPct =
+          pctDraft !== undefined ? parsePercentDraft(pctDraft) : null;
+        const effPct =
+          pctDraft !== undefined
+            ? parsedDraftPct ?? (pctDraft === '' ? 0 : e.percentOffset)
+            : e.percentOffset;
+        const effNick =
+          nicknameDrafts[e.id] !== undefined
+            ? nicknameDrafts[e.id]
+            : e.nickname;
+        return {
+          ...e,
+          nickname: effNick,
+          baseDamage: effDamage,
+          percentOffset: effPct,
+        };
+      }),
+    [entries, nicknameDrafts, damageDrafts, percentDrafts]
+  );
 
   // Live computed damages & competition ranks (1등 = highest final damage)
   const computedMap = useMemo(() => {
-    const items = entries.map((e) => {
+    const items = effectiveEntries.map((e) => {
       const raw = parseDamageValue(e.baseDamage);
       const finalDamage = computeAdjustedDamage(raw, e.percentOffset);
       const diff = finalDamage - raw;
@@ -615,20 +1002,30 @@ export const DamageBetView: React.FC = () => {
     }
 
     return { map, rankedPool };
-  }, [entries]);
+  }, [effectiveEntries]);
 
-  const handleSortByRank = () => {
-    setEntries((prev) => {
-      const copy = [...prev];
-      copy.sort((a, b) => {
-        const ca = computedMap.map.get(a.id);
-        const cb = computedMap.map.get(b.id);
-        const fa = ca?.raw ? ca.finalDamage : -1;
-        const fb = cb?.raw ? cb.finalDamage : -1;
-        return fb - fa;
-      });
-      return copy;
+  const handleSortByRank = async () => {
+    if (entries.length <= 1) return;
+    const sorted = [...entries].sort((a, b) => {
+      const ca = computedMap.map.get(a.id);
+      const cb = computedMap.map.get(b.id);
+      const fa = ca?.raw ? ca.finalDamage : -1;
+      const fb = cb?.raw ? cb.finalDamage : -1;
+      return fb - fa;
     });
+
+    try {
+      const batch = writeBatch(db);
+      sorted.forEach((entry, idx) => {
+        batch.update(doc(db, ENTRIES_COLLECTION, entry.id), {
+          orderIndex: clampOrderIndex(idx),
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, ENTRIES_COLLECTION);
+    }
   };
 
   const rankedCount = computedMap.rankedPool.length;
@@ -659,11 +1056,13 @@ export const DamageBetView: React.FC = () => {
     return 'border-slate-700/80 bg-[#0B0F17] text-slate-300';
   };
 
+  const isLoading = !loadedRoster || !loadedEntries;
+
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[410px_minmax(0,1fr)] items-start">
-      {/* Left Column on desktop / Below on mobile: 딜량내기 전용 독립 참여자·대기자·게스트 추가 */}
+      {/* Left Column on desktop / Below on mobile: 딜량내기 전용 실시간 독립 명단 */}
       <div className="space-y-4 min-w-0 order-2 lg:order-1">
-        {/* 참여자 명단 (딜량내기 전용 — 팀 드래프트와 미공유) */}
+        {/* 참여자 명단 (딜량내기 전용 — 팀 드래프트와 미공유, 딜량내기끼리 실시간 공유) */}
         <section className="rounded-xl border border-slate-800/90 bg-[#111827] flex flex-col">
           <div className="border-b border-slate-800/80 px-4 py-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -705,7 +1104,7 @@ export const DamageBetView: React.FC = () => {
             </div>
 
             <p className="text-[11px] text-slate-500">
-              딜량내기 전용 명단입니다. 팀 드래프트 참여자·티어와 공유되지 않습니다.
+              딜량내기 전용 실시간 공유 명단입니다. 팀 드래프트 참여자·티어와 공유되지 않습니다.
             </p>
 
             {participantPlayers.length > 0 && (
@@ -723,11 +1122,15 @@ export const DamageBetView: React.FC = () => {
           </div>
 
           <div className="divide-y divide-slate-800/60 max-h-[420px] overflow-y-auto">
-            {roster.length === 0 ? (
+            {isLoading ? (
+              <div className="px-6 py-10 text-center text-xs text-slate-500">
+                딜량내기 명단 불러오는 중...
+              </div>
+            ) : roster.length === 0 ? (
               <div className="px-6 py-10 text-center space-y-2">
                 <Users className="mx-auto h-7 w-7 text-slate-600" />
                 <p className="text-xs font-medium text-slate-300">
-                  아래에서 게스트 인원을 추가하면 딜량내기 명단에 표시됩니다
+                  아래에서 게스트 인원을 추가하면 딜량내기 명단에 실시간 공유됩니다
                 </p>
               </div>
             ) : filteredParticipants.length === 0 ? (
@@ -751,7 +1154,7 @@ export const DamageBetView: React.FC = () => {
                       <GradeInlineSelect
                         value={player.grade}
                         onChange={(nextGrade) =>
-                          handleUpdateRosterGrade(player.id, nextGrade)
+                          void handleUpdateRosterGrade(player.id, nextGrade)
                         }
                       />
 
@@ -762,7 +1165,8 @@ export const DamageBetView: React.FC = () => {
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') saveEditingPlayer(player);
+                              if (e.key === 'Enter')
+                                void saveEditingPlayer(player);
                               if (e.key === 'Escape') setEditingPlayerId(null);
                             }}
                             placeholder="이름"
@@ -773,7 +1177,8 @@ export const DamageBetView: React.FC = () => {
                             value={editNickname}
                             onChange={(e) => setEditNickname(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') saveEditingPlayer(player);
+                              if (e.key === 'Enter')
+                                void saveEditingPlayer(player);
                               if (e.key === 'Escape') setEditingPlayerId(null);
                             }}
                             placeholder="닉네임"
@@ -781,7 +1186,7 @@ export const DamageBetView: React.FC = () => {
                           />
                           <button
                             type="button"
-                            onClick={() => saveEditingPlayer(player)}
+                            onClick={() => void saveEditingPlayer(player)}
                             className="rounded p-1 text-emerald-400 hover:bg-slate-800"
                             title="저장"
                           >
@@ -805,10 +1210,10 @@ export const DamageBetView: React.FC = () => {
                                 player.nickname
                               )}
                             </span>
-                            {(player.percentOffset ?? 0) !== 0 && (
+                            {player.percentOffset !== 0 && (
                               <span
                                 className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold shrink-0 ${
-                                  (player.percentOffset ?? 0) > 0
+                                  player.percentOffset > 0
                                     ? 'bg-emerald-500/15 text-emerald-300'
                                     : 'bg-rose-500/15 text-rose-300'
                                 }`}
@@ -816,7 +1221,7 @@ export const DamageBetView: React.FC = () => {
                                 {player.percentLocked && (
                                   <Lock className="h-2.5 w-2.5" />
                                 )}
-                                {(player.percentOffset ?? 0) > 0
+                                {player.percentOffset > 0
                                   ? `+${player.percentOffset}%`
                                   : `${player.percentOffset}%`}
                               </span>
@@ -840,7 +1245,9 @@ export const DamageBetView: React.FC = () => {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => handleDeleteRosterPlayer(player.id)}
+                              onClick={() =>
+                                void handleDeleteRosterPlayer(player.id)
+                              }
                               className="rounded-md bg-rose-600 px-2 py-1 text-xs font-semibold text-white hover:bg-rose-500 whitespace-nowrap"
                             >
                               삭제
@@ -858,7 +1265,7 @@ export const DamageBetView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                handleToggleRosterPlayerInBoard(player)
+                                void handleToggleRosterPlayerInBoard(player)
                               }
                               className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                                 inDamageBoard
@@ -881,7 +1288,10 @@ export const DamageBetView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                handleSetRosterStatus(player.id, 'waitlist')
+                                void handleSetRosterStatus(
+                                  player.id,
+                                  'waitlist'
+                                )
                               }
                               className="rounded-md border border-slate-700 px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
                             >
@@ -890,7 +1300,10 @@ export const DamageBetView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                handleSetRosterStatus(player.id, 'excluded')
+                                void handleSetRosterStatus(
+                                  player.id,
+                                  'excluded'
+                                )
                               }
                               className="rounded-md border border-slate-700/80 px-2 py-1 text-xs font-medium text-slate-400 transition-colors hover:border-rose-500/45 hover:bg-rose-500/10 hover:text-rose-300 whitespace-nowrap shrink-0"
                             >
@@ -947,7 +1360,7 @@ export const DamageBetView: React.FC = () => {
                     <GradeInlineSelect
                       value={player.grade}
                       onChange={(nextGrade) =>
-                        handleUpdateRosterGrade(player.id, nextGrade)
+                        void handleUpdateRosterGrade(player.id, nextGrade)
                       }
                     />
                     <span className="truncate text-sm font-medium text-slate-100 min-w-0 flex-1">
@@ -960,7 +1373,7 @@ export const DamageBetView: React.FC = () => {
                       type="button"
                       disabled={isParticipantListFull}
                       onClick={() =>
-                        handleSetRosterStatus(player.id, 'participant')
+                        void handleSetRosterStatus(player.id, 'participant')
                       }
                       className={`rounded-md border px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                         isParticipantListFull
@@ -973,7 +1386,7 @@ export const DamageBetView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        handleSetRosterStatus(player.id, 'excluded')
+                        void handleSetRosterStatus(player.id, 'excluded')
                       }
                       className="rounded-md border border-slate-700/80 px-2 py-1 text-xs font-medium text-slate-400 transition-colors hover:border-rose-500/45 hover:bg-rose-500/10 hover:text-rose-300 whitespace-nowrap shrink-0"
                     >
@@ -1020,7 +1433,7 @@ export const DamageBetView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            handleSetRosterStatus(player.id, 'waitlist')
+                            void handleSetRosterStatus(player.id, 'waitlist')
                           }
                           className="rounded border border-slate-700 px-2 py-0.5 text-[11px] font-medium text-amber-300 transition-colors hover:bg-slate-800 whitespace-nowrap"
                         >
@@ -1030,7 +1443,7 @@ export const DamageBetView: React.FC = () => {
                           type="button"
                           disabled={isParticipantListFull}
                           onClick={() =>
-                            handleSetRosterStatus(player.id, 'participant')
+                            void handleSetRosterStatus(player.id, 'participant')
                           }
                           className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
                             isParticipantListFull
@@ -1042,7 +1455,9 @@ export const DamageBetView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteRosterPlayer(player.id)}
+                          onClick={() =>
+                            void handleDeleteRosterPlayer(player.id)
+                          }
                           className="rounded p-1 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400"
                           title="삭제"
                         >
@@ -1156,7 +1571,7 @@ export const DamageBetView: React.FC = () => {
         </section>
       </div>
 
-      {/* Right Column on desktop / Top on mobile: 딜량내기 계산기 & 실시간 등수 보드 */}
+      {/* Right Column on desktop / Top on mobile: 실시간 공유 딜량내기 순위표 */}
       <div className="space-y-4 min-w-0 order-1 lg:order-2">
         <section className="rounded-xl border border-slate-800/90 bg-[#111827] overflow-hidden">
           <div className="border-b border-slate-800/80 px-4 py-3.5 sm:px-5 sm:py-4 space-y-3.5">
@@ -1173,15 +1588,18 @@ export const DamageBetView: React.FC = () => {
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-400">
                   닉네임과 딜량을 입력하고 밸런스 %를{' '}
-                  <strong className="text-slate-200">직접 입력하거나 + / - 5%</strong>
-                  로 맞춘 뒤 <strong className="text-amber-300">고정</strong>해 두면 매 판 딜량만 새로 넣어 등수를 계산할 수 있습니다.
+                  <strong className="text-slate-200">
+                    직접 입력하거나 + / - 5%
+                  </strong>
+                  로 맞춘 뒤 <strong className="text-amber-300">고정</strong>해
+                  두면 매 판 딜량만 새로 넣어 실시간으로 등수를 함께 볼 수 있습니다.
                 </p>
               </div>
 
               {participantPlayers.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleImportParticipants}
+                  onClick={() => void handleImportParticipants()}
                   className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 whitespace-nowrap"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
@@ -1282,7 +1700,7 @@ export const DamageBetView: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={handleSortByRank}
+                    onClick={() => void handleSortByRank()}
                     className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 whitespace-nowrap"
                   >
                     <ArrowDownWideNarrow className="h-3.5 w-3.5" />
@@ -1346,7 +1764,7 @@ export const DamageBetView: React.FC = () => {
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleSortByRank}
+                  onClick={() => void handleSortByRank()}
                   className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap"
                 >
                   <ArrowDownWideNarrow className="h-3.5 w-3.5 text-amber-400" />
@@ -1354,7 +1772,7 @@ export const DamageBetView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={handleResetDamagesOnly}
+                  onClick={() => void handleResetDamagesOnly()}
                   title="고정된 밸런스 %는 유지하고 딜량만 초기화합니다"
                   className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:bg-slate-800 whitespace-nowrap"
                 >
@@ -1366,7 +1784,7 @@ export const DamageBetView: React.FC = () => {
                 ) && (
                   <button
                     type="button"
-                    onClick={handleResetUnlockedPercents}
+                    onClick={() => void handleResetUnlockedPercents()}
                     title="고정되지 않은 밸런스 %만 0%로 초기화합니다"
                     className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200 whitespace-nowrap"
                   >
@@ -1377,7 +1795,7 @@ export const DamageBetView: React.FC = () => {
                   <div className="inline-flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={handleClearAllEntries}
+                      onClick={() => void handleClearAllEntries()}
                       className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500 whitespace-nowrap"
                     >
                       전체 비우기 확인
@@ -1405,7 +1823,11 @@ export const DamageBetView: React.FC = () => {
           )}
 
           {/* Entries List */}
-          {entries.length === 0 ? (
+          {isLoading ? (
+            <div className="px-6 py-14 text-center text-xs text-slate-500">
+              실시간 딜량내기 데이터 불러오는 중...
+            </div>
+          ) : entries.length === 0 ? (
             <div className="px-6 py-14 text-center space-y-2.5">
               <Flame className="mx-auto h-9 w-9 text-slate-700" />
               <p className="text-sm font-semibold text-slate-300">
@@ -1423,6 +1845,24 @@ export const DamageBetView: React.FC = () => {
           ) : (
             <div className="divide-y divide-slate-800/70">
               {entries.map((entry) => {
+                const effNick =
+                  nicknameDrafts[entry.id] !== undefined
+                    ? nicknameDrafts[entry.id]
+                    : entry.nickname;
+                const effDamage =
+                  damageDrafts[entry.id] !== undefined
+                    ? damageDrafts[entry.id]
+                    : entry.baseDamage;
+                const effPctDisplay =
+                  percentDrafts[entry.id] !== undefined
+                    ? percentDrafts[entry.id]
+                    : formatPercentInputDisplay(entry.percentOffset);
+                const effPctNum =
+                  percentDrafts[entry.id] !== undefined
+                    ? parsePercentDraft(percentDrafts[entry.id]) ??
+                      (percentDrafts[entry.id] === '' ? 0 : entry.percentOffset)
+                    : entry.percentOffset;
+
                 const calc = computedMap.map.get(entry.id) ?? {
                   raw: 0,
                   finalDamage: 0,
@@ -1456,12 +1896,17 @@ export const DamageBetView: React.FC = () => {
                           <input
                             type="text"
                             maxLength={40}
-                            value={entry.nickname}
+                            value={effNick}
                             onChange={(e) =>
-                              handleUpdateEntry(entry.id, {
-                                nickname: e.target.value,
-                              })
+                              handleNicknameChange(entry, e.target.value)
                             }
+                            onBlur={() => handleCommitNickname(entry)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                handleCommitNickname(entry);
+                                e.currentTarget.blur();
+                              }
+                            }}
                             aria-label="닉네임"
                             className="w-full rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm font-bold text-slate-100 hover:border-slate-700/80 focus:border-amber-500 focus:bg-[#0B0F17] focus:outline-none truncate"
                           />
@@ -1474,7 +1919,7 @@ export const DamageBetView: React.FC = () => {
 
                         <button
                           type="button"
-                          onClick={() => handleRemoveEntry(entry.id)}
+                          onClick={() => void handleRemoveEntry(entry.id)}
                           className="xl:hidden rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400 shrink-0"
                           title="삭제"
                           aria-label={`${entry.nickname} 삭제`}
@@ -1493,14 +1938,17 @@ export const DamageBetView: React.FC = () => {
                           <input
                             type="text"
                             inputMode="numeric"
-                            value={formatDamageInput(entry.baseDamage)}
+                            value={formatDamageInput(effDamage)}
                             onChange={(e) =>
-                              handleUpdateEntry(entry.id, {
-                                baseDamage: e.target.value
-                                  .replace(/[^0-9]/g, '')
-                                  .slice(0, 8),
-                              })
+                              handleDamageChange(entry, e.target.value)
                             }
+                            onBlur={() => handleCommitDamage(entry)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                handleCommitDamage(entry);
+                                e.currentTarget.blur();
+                              }
+                            }}
                             placeholder="딜량 입력"
                             aria-label={`${entry.nickname} 기본 딜량`}
                             className="w-full sm:w-[132px] rounded-lg border border-slate-700/90 bg-[#0B0F17] px-2.5 py-1.5 text-right font-mono text-sm font-semibold text-slate-100 placeholder:text-slate-600 tabular-nums focus:border-amber-500 focus:outline-none"
@@ -1517,8 +1965,8 @@ export const DamageBetView: React.FC = () => {
                         >
                           <button
                             type="button"
-                            disabled={Boolean(entry.percentLocked)}
-                            onClick={() => handleAdjustPercent(entry.id, -5)}
+                            disabled={entry.percentLocked}
+                            onClick={() => handleAdjustPercent(entry, -5)}
                             className="flex-1 sm:flex-none rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1 font-mono text-xs font-bold text-rose-300 transition-colors hover:bg-rose-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 whitespace-nowrap"
                           >
                             -5%
@@ -1528,9 +1976,9 @@ export const DamageBetView: React.FC = () => {
                             className={`relative flex items-center rounded-md border transition-colors ${
                               entry.percentLocked
                                 ? 'border-amber-500/50 bg-[#0B0F17]'
-                                : entry.percentOffset > 0
+                                : effPctNum > 0
                                 ? 'border-emerald-500/40 bg-emerald-500/12'
-                                : entry.percentOffset < 0
+                                : effPctNum < 0
                                 ? 'border-rose-500/40 bg-rose-500/12'
                                 : 'border-slate-700/80 bg-slate-900/90'
                             }`}
@@ -1539,29 +1987,20 @@ export const DamageBetView: React.FC = () => {
                               type="text"
                               inputMode="text"
                               maxLength={4}
-                              disabled={Boolean(entry.percentLocked)}
-                              value={
-                                percentDrafts[entry.id] !== undefined
-                                  ? percentDrafts[entry.id]
-                                  : formatPercentInputDisplay(
-                                      entry.percentOffset
-                                    )
-                              }
+                              disabled={entry.percentLocked}
+                              value={effPctDisplay}
                               onFocus={(e) => {
                                 if (!entry.percentLocked) {
                                   e.currentTarget.select();
                                 }
                               }}
                               onChange={(e) =>
-                                handlePercentInputChange(
-                                  entry.id,
-                                  e.target.value
-                                )
+                                handlePercentInputChange(entry, e.target.value)
                               }
-                              onBlur={() => handleCommitPercentDraft(entry.id)}
+                              onBlur={() => handleCommitPercentDraft(entry)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
-                                  handleCommitPercentDraft(entry.id, true);
+                                  handleCommitPercentDraft(entry, true);
                                   e.currentTarget.blur();
                                 }
                               }}
@@ -1572,18 +2011,18 @@ export const DamageBetView: React.FC = () => {
                                   : '숫자 직접 입력 후 Enter를 누르면 고정됩니다 (예: -15, +10)'
                               }
                               className={`w-[54px] bg-transparent py-1 pl-1.5 pr-4 text-right font-mono text-xs font-extrabold tabular-nums focus:outline-none disabled:cursor-not-allowed ${
-                                entry.percentOffset > 0
+                                effPctNum > 0
                                   ? 'text-emerald-300'
-                                  : entry.percentOffset < 0
+                                  : effPctNum < 0
                                   ? 'text-rose-300'
                                   : 'text-slate-200'
                               }`}
                             />
                             <span
                               className={`pointer-events-none absolute right-1.5 font-mono text-[11px] font-bold ${
-                                entry.percentOffset > 0
+                                effPctNum > 0
                                   ? 'text-emerald-300/80'
-                                  : entry.percentOffset < 0
+                                  : effPctNum < 0
                                   ? 'text-rose-300/80'
                                   : 'text-slate-400'
                               }`}
@@ -1594,8 +2033,8 @@ export const DamageBetView: React.FC = () => {
 
                           <button
                             type="button"
-                            disabled={Boolean(entry.percentLocked)}
-                            onClick={() => handleAdjustPercent(entry.id, 5)}
+                            disabled={entry.percentLocked}
+                            onClick={() => handleAdjustPercent(entry, 5)}
                             className="flex-1 sm:flex-none rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 whitespace-nowrap"
                           >
                             +5%
@@ -1603,13 +2042,13 @@ export const DamageBetView: React.FC = () => {
 
                           <button
                             type="button"
-                            onClick={() => handleTogglePercentLock(entry.id)}
+                            onClick={() => handleTogglePercentLock(entry)}
                             title={
                               entry.percentLocked
                                 ? '고정 해제 (밸런스 % 다시 수정)'
                                 : '현재 밸런스 % 고정'
                             }
-                            aria-pressed={Boolean(entry.percentLocked)}
+                            aria-pressed={entry.percentLocked}
                             className={`inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
                               entry.percentLocked
                                 ? 'border-amber-400/70 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
@@ -1649,7 +2088,7 @@ export const DamageBetView: React.FC = () => {
                                 ? calc.finalDamage.toLocaleString('ko-KR')
                                 : '0'}
                             </div>
-                            {calc.raw > 0 && entry.percentOffset !== 0 && (
+                            {calc.raw > 0 && effPctNum !== 0 && (
                               <div
                                 className={`font-mono text-[10px] font-semibold tabular-nums ${
                                   calc.diff >= 0
@@ -1666,7 +2105,7 @@ export const DamageBetView: React.FC = () => {
 
                         <button
                           type="button"
-                          onClick={() => handleRemoveEntry(entry.id)}
+                          onClick={() => void handleRemoveEntry(entry.id)}
                           className="hidden xl:inline-flex rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400 shrink-0"
                           title="삭제"
                           aria-label={`${entry.nickname} 삭제`}

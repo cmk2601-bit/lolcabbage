@@ -1940,21 +1940,6 @@ export const DamageBetView: React.FC = () => {
                   <div
                     key={entry.id}
                     data-damage-entry-id={entry.id}
-                    draggable
-                    onDragStart={(e) => {
-                      const targetEl = e.target as HTMLElement | null;
-                      if (
-                        targetEl &&
-                        !targetEl.closest('[data-drag-handle="true"]') &&
-                        targetEl.closest('input, button, select, textarea')
-                      ) {
-                        e.preventDefault();
-                        return;
-                      }
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', entry.id);
-                      setDraggedEntryId(entry.id);
-                    }}
                     onDragOver={(e) => {
                       if (!draggedEntryId) return;
                       e.preventDefault();
@@ -1973,10 +1958,6 @@ export const DamageBetView: React.FC = () => {
                         void handleReorderEntries(fromId, entry.id);
                       }
                     }}
-                    onDragEnd={() => {
-                      setDraggedEntryId(null);
-                      setDragOverEntryId(null);
-                    }}
                     className={`p-3.5 sm:px-5 sm:py-3.5 transition-colors hover:bg-slate-800/20 ${
                       calc.rank === 1 ? 'bg-amber-500/[0.04]' : ''
                     } ${isDragging ? 'opacity-45 bg-slate-800/40' : ''} ${dropEdgeClass}`}
@@ -1986,8 +1967,26 @@ export const DamageBetView: React.FC = () => {
                       <div className="flex items-center gap-2 min-w-0 xl:w-[235px] shrink-0">
                         <div
                           data-drag-handle="true"
+                          draggable
                           title="드래그하여 위·아래 순서 이동"
                           aria-label={`${entry.nickname} 순서 이동 핸들`}
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', entry.id);
+                            const rowEl = (
+                              e.currentTarget as HTMLElement
+                            ).closest(
+                              '[data-damage-entry-id]'
+                            ) as HTMLElement | null;
+                            if (rowEl && e.dataTransfer.setDragImage) {
+                              e.dataTransfer.setDragImage(rowEl, 36, 28);
+                            }
+                            setDraggedEntryId(entry.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedEntryId(null);
+                            setDragOverEntryId(null);
+                          }}
                           onTouchStart={(e) => {
                             if (e.touches.length !== 1) return;
                             touchDragRef.current = {
@@ -2042,17 +2041,19 @@ export const DamageBetView: React.FC = () => {
                             setDraggedEntryId(null);
                             setDragOverEntryId(null);
                           }}
-                          className="flex h-8 w-6 shrink-0 cursor-grab active:cursor-grabbing items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-800 hover:text-amber-300 touch-none select-none"
+                          className="flex items-center gap-1.5 shrink-0 cursor-grab active:cursor-grabbing touch-none select-none group"
                         >
-                          <GripVertical className="h-4 w-4" />
-                        </div>
+                          <div className="flex h-8 w-6 shrink-0 items-center justify-center rounded text-slate-500 transition-colors group-hover:bg-slate-800 group-hover:text-amber-300">
+                            <GripVertical className="h-4 w-4" />
+                          </div>
 
-                        <div
-                          className={`flex h-9 w-12 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums ${getRankBadgeStyle(
-                            calc.rank
-                          )}`}
-                        >
-                          {calc.rank !== null ? `${calc.rank}등` : '-'}
+                          <div
+                            className={`flex h-9 w-12 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums ${getRankBadgeStyle(
+                              calc.rank
+                            )}`}
+                          >
+                            {calc.rank !== null ? `${calc.rank}등` : '-'}
+                          </div>
                         </div>
 
                         <div className="min-w-0 flex-1">

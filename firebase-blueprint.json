@@ -171,6 +171,20 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["roomId", "rosterId", "nickname", "baseDamage", "percentOffset", "percentLocked", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "DamageMemo": {
+      "title": "DamageMemo",
+      "description": "Real-time shared nickname + notepad memo row displayed below the Damage Bet scoreboard.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "enum": ["main"] },
+        "nickname": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "memo": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "nickname", "memo", "orderIndex", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -213,6 +227,10 @@
     "/damageEntries/{entryId}": {
       "schema": { "$ref": "#/entities/DamageBetEntry" },
       "description": "Real-time damage bet entries and balance adjustments."
+    },
+    "/damageMemos/{memoId}": {
+      "schema": { "$ref": "#/entities/DamageMemo" },
+      "description": "Real-time shared nickname and memo notepad rows below the Damage Bet scoreboard."
     }
   }
 }

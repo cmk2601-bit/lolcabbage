@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Coins,
   Flame,
   GripVertical,
   Lock,
@@ -67,10 +68,19 @@ interface DamageBetEntry {
   createdAt: number;
 }
 
+interface DamageMemoItem {
+  id: string;
+  nickname: string;
+  memo: string;
+  orderIndex: number;
+  createdAt: number;
+}
+
 const MAX_PARTICIPANTS = 10;
 const ROOM_ID = 'main';
 const ROSTER_COLLECTION = 'damageRoster';
 const ENTRIES_COLLECTION = 'damageEntries';
+const MEMOS_COLLECTION = 'damageMemos';
 
 const VALID_GRADES = new Set<Grade>(['1', '2', '3', '4', '5']);
 const VALID_STATUSES = new Set<DamageRosterStatus>([
@@ -152,6 +162,61 @@ function computeAdjustedDamage(
   return Math.round(baseDamage * multiplier);
 }
 
+const MAX_POINT_ABS = 999_999_999;
+const POINT_STEP_OPTIONS = [1, 10, 100, 1000, 5000, 10000] as const;
+
+function clampPointValue(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round(value);
+  if (rounded === 0) return 0;
+  return Math.max(-MAX_POINT_ABS, Math.min(MAX_POINT_ABS, rounded));
+}
+
+function parsePointValue(raw: string): number {
+  const cleaned = raw.replace(/[\s,]+/g, '');
+  const match = cleaned.match(/^([+-]?)([0-9]+)/);
+  if (!match) return 0;
+  const sign = match[1] === '-' ? -1 : 1;
+  const digits = match[2].slice(0, 9);
+  const num = Number(digits);
+  if (!Number.isFinite(num) || num === 0) return 0;
+  return clampPointValue(sign * num);
+}
+
+function sanitizePointDraft(raw: string): string {
+  const cleaned = raw.replace(/[\s,]+/g, '');
+  let sign = '';
+  let body = cleaned;
+  if (body.startsWith('-') || body.startsWith('+')) {
+    sign = body[0];
+    body = body.slice(1);
+  }
+  const digits = body.replace(/[^0-9]/g, '').slice(0, 9);
+  return `${sign}${digits}`;
+}
+
+function parsePointDraft(raw: string): number | null {
+  const clean = sanitizePointDraft(raw);
+  if (!clean || clean === '-' || clean === '+') return null;
+  const parsed = Number(clean);
+  if (!Number.isFinite(parsed)) return null;
+  return clampPointValue(parsed);
+}
+
+function formatPointDisplay(value: number): string {
+  const safe = clampPointValue(value);
+  if (safe > 0) return `+${safe.toLocaleString('ko-KR')}`;
+  if (safe < 0) return `-${Math.abs(safe).toLocaleString('ko-KR')}`;
+  return '0';
+}
+
+function formatPointEditable(value: number): string {
+  const safe = clampPointValue(value);
+  if (safe > 0) return `+${safe}`;
+  if (safe < 0) return `-${Math.abs(safe)}`;
+  return '0';
+}
+
 function makeDocId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -160,8 +225,10 @@ export const DamageBetView: React.FC = () => {
   // Real-time Firestore state (completely separate from Team Draft roster & tiers)
   const [roster, setRoster] = useState<DamageRosterPlayer[]>([]);
   const [entries, setEntries] = useState<DamageBetEntry[]>([]);
+  const [memos, setMemos] = useState<DamageMemoItem[]>([]);
   const [loadedRoster, setLoadedRoster] = useState(false);
   const [loadedEntries, setLoadedEntries] = useState(false);
+  const [loadedMemos, setLoadedMemos] = useState(false);
 
   // Local typing drafts so live keystrokes stay smooth while syncing in real time
   const [nicknameDrafts, setNicknameDrafts] = useState<Record<string, string>>(
@@ -171,6 +238,13 @@ export const DamageBetView: React.FC = () => {
   const [percentDrafts, setPercentDrafts] = useState<Record<string, string>>(
     {}
   );
+  const [memoTextDrafts, setMemoTextDrafts] = useState<Record<string, string>>(
+    {}
+  );
+  const [pointStep, setPointStep] = useState<number>(1);
+  const [confirmClearMemos, setConfirmClearMemos] = useState(false);
+  const pendingFocusMemoIdRef = useRef<string | null>(null);
+  const memoNickRefs = useRef<Record<string, HTMLSelectElement | null>>({});
   const debounceTimersRef = useRef<Record<string, number>>({});
 
   const [confirmResetAll, setConfirmResetAll] = useState(false);
@@ -315,6 +389,47 @@ export const DamageBetView: React.FC = () => {
     return () => unsub();
   }, []);
 
+  // Real-time listener: /damageMemos
+  useEffect(() => {
+    const q = query(
+      collection(db, MEMOS_COLLECTION),
+      where('roomId', '==', ROOM_ID)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: DamageMemoItem[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              nickname:
+                typeof data.nickname === 'string'
+                  ? data.nickname.slice(0, 40)
+                  : '',
+              memo:
+                typeof data.memo === 'string' ? data.memo.slice(0, 1000) : '',
+              orderIndex:
+                typeof data.orderIndex === 'number'
+                  ? clampOrderIndex(data.orderIndex)
+                  : 0,
+              createdAt: tsToMillis(data.createdAt),
+            };
+          })
+          .sort((a, b) => {
+            if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
+            return a.createdAt - b.createdAt;
+          });
+        setMemos(list);
+        setLoadedMemos(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, MEMOS_COLLECTION);
+      }
+    );
+    return () => unsub();
+  }, []);
+
   const scheduleDebounced = (key: string, fn: () => void, delayMs = 240) => {
     const prev = debounceTimersRef.current[key];
     if (prev !== undefined) {
@@ -364,6 +479,13 @@ export const DamageBetView: React.FC = () => {
       Math.max(...entries.map((e) => e.orderIndex)) + 1
     );
   }, [entries]);
+
+  const nextMemoOrderIndex = useMemo(() => {
+    if (memos.length === 0) return 0;
+    return clampOrderIndex(
+      Math.max(...memos.map((m) => m.orderIndex)) + 1
+    );
+  }, [memos]);
 
   const startEditingPlayer = (player: DamageRosterPlayer) => {
     setEditingPlayerId(player.id);
@@ -821,6 +943,269 @@ export const DamageBetView: React.FC = () => {
         OperationType.DELETE,
         `${ENTRIES_COLLECTION}/${id}`
       );
+    }
+  };
+
+  // Real-time Notepad (참여자 선택 + 메모장) helpers
+  const memoParticipantOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    participantPlayers.forEach((p) => {
+      const label = formatPlayerDisplayName(p.name, p.nickname)
+        .trim()
+        .slice(0, 40);
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        options.push(label);
+      }
+    });
+    entries.forEach((e) => {
+      const label = e.nickname.trim().slice(0, 40);
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        options.push(label);
+      }
+    });
+    return options;
+  }, [participantPlayers, entries]);
+
+  const clearMemoTextDraft = (id: string) => {
+    setMemoTextDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const persistMemoPatch = async (
+    id: string,
+    patch: Partial<Pick<DamageMemoItem, 'nickname' | 'memo' | 'orderIndex'>>
+  ) => {
+    try {
+      await updateDoc(doc(db, MEMOS_COLLECTION, id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `${MEMOS_COLLECTION}/${id}`
+      );
+    }
+  };
+
+  useEffect(() => {
+    const targetId = pendingFocusMemoIdRef.current;
+    if (!targetId) return;
+    const selectEl = memoNickRefs.current[targetId];
+    if (selectEl) {
+      selectEl.focus();
+      pendingFocusMemoIdRef.current = null;
+    }
+  }, [memos]);
+
+  const handleAddBlankMemo = async () => {
+    const newId = makeDocId('dm');
+    pendingFocusMemoIdRef.current = newId;
+    setConfirmClearMemos(false);
+    try {
+      await setDoc(doc(db, MEMOS_COLLECTION, newId), {
+        roomId: ROOM_ID,
+        nickname: '',
+        memo: '0',
+        orderIndex: nextMemoOrderIndex,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      pendingFocusMemoIdRef.current = null;
+      handleFirestoreError(
+        error,
+        OperationType.CREATE,
+        `${MEMOS_COLLECTION}/${newId}`
+      );
+    }
+  };
+
+  const handleSelectMemoNick = (item: DamageMemoItem, raw: string) => {
+    const clean = raw.slice(0, 40);
+    if (clean !== item.nickname) {
+      void persistMemoPatch(item.id, { nickname: clean });
+    }
+  };
+
+  const handleAdjustPoint = (item: DamageMemoItem, delta: number) => {
+    cancelDebounced(`mtext:${item.id}`);
+    const draft = memoTextDrafts[item.id];
+    const currentVal =
+      draft !== undefined
+        ? parsePointDraft(draft) ?? parsePointValue(item.memo)
+        : parsePointValue(item.memo);
+    clearMemoTextDraft(item.id);
+    const nextVal = clampPointValue(currentVal + delta);
+    void persistMemoPatch(item.id, { memo: String(nextVal) });
+  };
+
+  const handlePointInputChange = (item: DamageMemoItem, raw: string) => {
+    const clean = sanitizePointDraft(raw);
+    setMemoTextDrafts((prev) => ({ ...prev, [item.id]: clean }));
+    const parsed = parsePointDraft(clean);
+    if (parsed !== null) {
+      scheduleDebounced(`mtext:${item.id}`, () => {
+        void persistMemoPatch(item.id, { memo: String(parsed) });
+      });
+    } else if (clean === '') {
+      scheduleDebounced(`mtext:${item.id}`, () => {
+        void persistMemoPatch(item.id, { memo: '0' });
+      });
+    }
+  };
+
+  const handleCommitPointInput = (item: DamageMemoItem) => {
+    cancelDebounced(`mtext:${item.id}`);
+    const draft = memoTextDrafts[item.id];
+    clearMemoTextDraft(item.id);
+    if (draft === undefined) return;
+    const nextVal = parsePointDraft(draft) ?? 0;
+    const nextStr = String(nextVal);
+    if (nextStr !== item.memo) {
+      void persistMemoPatch(item.id, { memo: nextStr });
+    }
+  };
+
+  const handleResetAllPoints = async () => {
+    if (memos.length === 0) return;
+    memos.forEach((m) => {
+      cancelDebounced(`mtext:${m.id}`);
+    });
+    setMemoTextDrafts({});
+    try {
+      const batch = writeBatch(db);
+      memos.forEach((m) => {
+        batch.update(doc(db, MEMOS_COLLECTION, m.id), {
+          memo: '0',
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, MEMOS_COLLECTION);
+    }
+  };
+
+  const handleDeleteMemo = async (id: string) => {
+    cancelDebounced(`mtext:${id}`);
+    clearMemoTextDraft(id);
+    try {
+      await deleteDoc(doc(db, MEMOS_COLLECTION, id));
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        `${MEMOS_COLLECTION}/${id}`
+      );
+    }
+  };
+
+  const handleClearAllMemos = async () => {
+    setConfirmClearMemos(false);
+    if (memos.length === 0) return;
+    memos.forEach((m) => {
+      cancelDebounced(`mtext:${m.id}`);
+    });
+    setMemoTextDrafts({});
+    try {
+      const batch = writeBatch(db);
+      memos.forEach((m) => {
+        batch.delete(doc(db, MEMOS_COLLECTION, m.id));
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, MEMOS_COLLECTION);
+    }
+  };
+
+  const totalPointsNet = useMemo(
+    () =>
+      memos.reduce((sum, item) => {
+        const draft = memoTextDrafts[item.id];
+        const val =
+          draft !== undefined
+            ? parsePointDraft(draft) ?? 0
+            : parsePointValue(item.memo);
+        return sum + val;
+      }, 0),
+    [memos, memoTextDrafts]
+  );
+
+  const hasAnyNonZeroPoint = useMemo(
+    () =>
+      memos.some((item) => {
+        const draft = memoTextDrafts[item.id];
+        const val =
+          draft !== undefined
+            ? parsePointDraft(draft) ?? 0
+            : parsePointValue(item.memo);
+        return val !== 0;
+      }),
+    [memos, memoTextDrafts]
+  );
+
+  const { rankedPoints, pointRankById, maxPointRank } = useMemo(() => {
+    const withValues = memos.map((item) => {
+      const draft = memoTextDrafts[item.id];
+      const value =
+        draft !== undefined
+          ? parsePointDraft(draft) ?? 0
+          : parsePointValue(item.memo);
+      return { item, value };
+    });
+
+    const sorted = [...withValues].sort((a, b) => {
+      if (b.value !== a.value) return b.value - a.value;
+      if (a.item.orderIndex !== b.item.orderIndex) {
+        return a.item.orderIndex - b.item.orderIndex;
+      }
+      return a.item.createdAt - b.item.createdAt;
+    });
+
+    const rankMap: Record<string, number> = {};
+    const list: Array<{ item: DamageMemoItem; value: number; rank: number }> =
+      [];
+    let prevValue: number | null = null;
+    let currentRank = 0;
+
+    sorted.forEach((entry, idx) => {
+      if (prevValue === null || entry.value !== prevValue) {
+        currentRank = idx + 1;
+        prevValue = entry.value;
+      }
+      rankMap[entry.item.id] = currentRank;
+      list.push({ ...entry, rank: currentRank });
+    });
+
+    return {
+      rankedPoints: list,
+      pointRankById: rankMap,
+      maxPointRank: currentRank,
+    };
+  }, [memos, memoTextDrafts]);
+
+  const handleSortPointsByRank = async () => {
+    if (rankedPoints.length <= 1) return;
+    try {
+      const batch = writeBatch(db);
+      rankedPoints.forEach((entry, idx) => {
+        batch.update(doc(db, MEMOS_COLLECTION, entry.item.id), {
+          orderIndex: clampOrderIndex(idx),
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, MEMOS_COLLECTION);
     }
   };
 
@@ -2161,6 +2546,353 @@ export const DamageBetView: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </section>
+
+        {/* Real-time Win/Loss Point Checker Section */}
+        <section className="rounded-2xl border border-slate-800/90 bg-[#111827] shadow-xl overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800/80 px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <Coins className="h-4 w-4 text-amber-400 shrink-0" />
+              <h2 className="text-sm font-bold text-slate-100">포인트 체크</h2>
+              <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-300 tabular-nums">
+                {memos.length}명
+              </span>
+              {memos.length > 0 && (
+                <span
+                  className={`rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                    totalPointsNet === 0
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-300'
+                  }`}
+                  title="전체 포인트 합계 (승패 정산이 맞으면 0)"
+                >
+                  합계 {formatPointDisplay(totalPointsNet)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#0B0F17] px-2 py-1 text-[11px] font-semibold text-slate-400">
+                <span>단위</span>
+                <select
+                  value={pointStep}
+                  onChange={(e) => setPointStep(Number(e.target.value))}
+                  aria-label="포인트 증감 단위"
+                  className="cursor-pointer bg-transparent font-mono text-xs font-bold text-amber-300 focus:outline-none"
+                >
+                  {POINT_STEP_OPTIONS.map((step) => (
+                    <option
+                      key={step}
+                      value={step}
+                      className="bg-[#0B0F17] text-slate-100"
+                    >
+                      ±{step.toLocaleString('ko-KR')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {hasAnyNonZeroPoint && memos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => void handleSortPointsByRank()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-300"
+                  title="포인트가 높은 순서대로 카드 정렬"
+                >
+                  <ArrowDownWideNarrow className="h-3.5 w-3.5" />
+                  등수순 정렬
+                </button>
+              )}
+
+              {hasAnyNonZeroPoint && (
+                <button
+                  type="button"
+                  onClick={() => void handleResetAllPoints()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+                  title="닉네임은 유지하고 점수만 모두 0으로 초기화"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  점수 초기화
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleAddBlankMemo()}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                추가
+              </button>
+
+              {memos.length > 0 &&
+                (confirmClearMemos ? (
+                  <div className="flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1">
+                    <span className="text-[11px] font-semibold text-rose-300">
+                      전체 삭제?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleClearAllMemos()}
+                      className="rounded bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-rose-400"
+                    >
+                      삭제
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearMemos(false)}
+                      className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-700"
+                    >
+                      취소
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearMemos(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    비우기
+                  </button>
+                ))}
+            </div>
+          </div>
+
+          {/* Live Point Ranking Summary Bar */}
+          {loadedMemos && hasAnyNonZeroPoint && rankedPoints.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 bg-[#0B0F17]/65 px-4 py-2.5 sm:px-5">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 shrink-0 mr-1">
+                <Trophy className="h-3.5 w-3.5" />
+                현재 순위
+              </span>
+              {rankedPoints.map(({ item, value, rank }) => {
+                const isFirst = rank === 1 && value > 0;
+                const isLastNeg =
+                  value < 0 && maxPointRank > 1 && rank === maxPointRank;
+                const rankBadgeClass = isFirst
+                  ? 'bg-amber-400/20 text-amber-300 border-amber-400/50'
+                  : rank === 2
+                  ? 'bg-slate-400/15 text-slate-200 border-slate-500/40'
+                  : rank === 3
+                  ? 'bg-orange-500/15 text-orange-300 border-orange-500/40'
+                  : isLastNeg
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                  : 'bg-slate-800 text-slate-400 border-slate-700';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800/90 bg-[#111827]/90 px-2.5 py-1"
+                  >
+                    <span
+                      className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-extrabold leading-none tabular-nums ${rankBadgeClass}`}
+                    >
+                      {rank}등
+                    </span>
+                    <span className="text-sm font-bold text-slate-100 max-w-[110px] truncate">
+                      {item.nickname || '미선택'}
+                    </span>
+                    <span
+                      className={`font-mono text-sm font-black tabular-nums ${
+                        value > 0
+                          ? 'text-emerald-400'
+                          : value < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {formatPointDisplay(value)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Compact High-Readability Point Cards */}
+          {!loadedMemos ? (
+            <div className="px-4 py-6 text-center text-xs text-slate-500">
+              포인트 보드 불러오는 중...
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 p-3.5 sm:p-4">
+              {memos.map((item) => {
+                const isEditing = item.id in memoTextDrafts;
+                const savedVal = parsePointValue(item.memo);
+                const liveVal = isEditing
+                  ? parsePointDraft(memoTextDrafts[item.id]) ?? 0
+                  : savedVal;
+                const inputDisplay = isEditing
+                  ? memoTextDrafts[item.id]
+                  : formatPointDisplay(savedVal);
+
+                const hasCustomSavedNick =
+                  Boolean(item.nickname) &&
+                  !memoParticipantOptions.includes(item.nickname);
+
+                const cardToneClass =
+                  liveVal > 0
+                    ? 'border-emerald-500/40 bg-emerald-950/15'
+                    : liveVal < 0
+                    ? 'border-rose-500/40 bg-rose-950/15'
+                    : 'border-slate-800/90 bg-[#0B0F17]/90';
+
+                const numberToneClass =
+                  liveVal > 0
+                    ? 'text-emerald-400'
+                    : liveVal < 0
+                    ? 'text-rose-400'
+                    : 'text-slate-300';
+
+                const rank = pointRankById[item.id];
+                const isFirst = hasAnyNonZeroPoint && rank === 1 && liveVal > 0;
+                const isLastNeg =
+                  hasAnyNonZeroPoint &&
+                  liveVal < 0 &&
+                  maxPointRank > 1 &&
+                  rank === maxPointRank;
+
+                const rankChipClass = isFirst
+                  ? 'border-amber-400/60 bg-amber-400/20 text-amber-300'
+                  : rank === 2
+                  ? 'border-slate-500/50 bg-slate-400/15 text-slate-200'
+                  : rank === 3
+                  ? 'border-orange-500/50 bg-orange-500/15 text-orange-300'
+                  : isLastNeg
+                  ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+                  : 'border-slate-700 bg-slate-800 text-slate-400';
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex flex-col rounded-xl border overflow-hidden transition-colors focus-within:border-amber-400/70 ${cardToneClass}`}
+                  >
+                    {/* Top: Rank Badge + Large Participant Selector */}
+                    <div className="flex items-center gap-1.5 border-b border-slate-800/80 bg-slate-900/75 px-2 py-2">
+                      {hasAnyNonZeroPoint && rank !== undefined && (
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-xs font-black leading-none tabular-nums shrink-0 ${rankChipClass}`}
+                        >
+                          {rank}등
+                        </span>
+                      )}
+                      <select
+                        ref={(el) => {
+                          memoNickRefs.current[item.id] = el;
+                        }}
+                        value={item.nickname}
+                        onChange={(e) =>
+                          handleSelectMemoNick(item, e.target.value)
+                        }
+                        aria-label="포인트 참여자 선택"
+                        className={`flex-1 min-w-0 cursor-pointer truncate bg-transparent text-base sm:text-lg font-extrabold tracking-tight focus:outline-none ${
+                          item.nickname ? 'text-amber-200' : 'text-slate-400'
+                        }`}
+                      >
+                        <option
+                          value=""
+                          className="bg-[#0B0F17] text-slate-400"
+                        >
+                          참여자 선택
+                        </option>
+                        {hasCustomSavedNick && (
+                          <option
+                            value={item.nickname}
+                            className="bg-[#0B0F17] text-amber-200"
+                          >
+                            {item.nickname}
+                          </option>
+                        )}
+                        {memoParticipantOptions.map((name) => (
+                          <option
+                            key={name}
+                            value={name}
+                            className="bg-[#0B0F17] text-slate-100"
+                          >
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteMemo(item.id)}
+                        className="rounded p-0.5 text-slate-500 transition-colors hover:bg-slate-800 hover:text-rose-400 shrink-0"
+                        title="카드 삭제"
+                        aria-label="카드 삭제"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {/* Center: Big High-Contrast Signed Point Number (Direct Editable) */}
+                    <div className="px-2 py-3.5">
+                      <input
+                        type="text"
+                        inputMode="text"
+                        value={inputDisplay}
+                        onFocus={(e) => {
+                          const editable = formatPointEditable(savedVal);
+                          setMemoTextDrafts((prev) => ({
+                            ...prev,
+                            [item.id]: editable,
+                          }));
+                          const target = e.currentTarget;
+                          window.requestAnimationFrame(() => {
+                            target.select();
+                          });
+                        }}
+                        onChange={(e) =>
+                          handlePointInputChange(item, e.target.value)
+                        }
+                        onBlur={() => handleCommitPointInput(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        placeholder="0"
+                        aria-label={`${item.nickname || '참여자'} 포인트 입력`}
+                        className={`w-full bg-transparent text-center font-mono text-2xl sm:text-3xl font-black tabular-nums tracking-tight focus:outline-none ${numberToneClass}`}
+                      />
+                    </div>
+
+                    {/* Bottom: Tactile - / + Quick Buttons */}
+                    <div className="grid grid-cols-2 border-t border-slate-800/80 divide-x divide-slate-800/80">
+                      <button
+                        type="button"
+                        onClick={() => handleAdjustPoint(item, -pointStep)}
+                        className="flex items-center justify-center bg-rose-500/10 py-2 font-mono text-sm font-black text-rose-300 transition-colors hover:bg-rose-500/20 active:bg-rose-500/30"
+                        title={`-${pointStep.toLocaleString('ko-KR')}`}
+                        aria-label={`${item.nickname || '참여자'} -${pointStep}`}
+                      >
+                        -{pointStep.toLocaleString('ko-KR')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjustPoint(item, pointStep)}
+                        className="flex items-center justify-center bg-emerald-500/10 py-2 font-mono text-sm font-black text-emerald-300 transition-colors hover:bg-emerald-500/20 active:bg-emerald-500/30"
+                        title={`+${pointStep.toLocaleString('ko-KR')}`}
+                        aria-label={`${item.nickname || '참여자'} +${pointStep}`}
+                      >
+                        +{pointStep.toLocaleString('ko-KR')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Quick Add Card */}
+              <button
+                type="button"
+                onClick={() => void handleAddBlankMemo()}
+                className="flex min-h-[144px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700/90 bg-[#0B0F17]/40 px-2 py-3 text-sm font-bold text-slate-400 transition-colors hover:border-amber-400/60 hover:bg-amber-500/5 hover:text-amber-300"
+              >
+                <Plus className="h-5 w-5" />
+                <span>참여자 추가</span>
+              </button>
             </div>
           )}
         </section>

@@ -199,6 +199,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidDamageMemo(data) {
+      return data.keys().hasAll(['roomId', 'nickname', 'memo', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['roomId', 'nickname', 'memo', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.roomId == 'main' &&
+        data.nickname is string && data.nickname.size() <= 40 &&
+        data.memo is string && data.memo.size() <= 1000 &&
+        data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Connection test document (read-only ping)
     match /test/connection {
       allow get: if true;
@@ -383,6 +394,21 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['rosterId', 'nickname', 'baseDamage', 'percentOffset', 'percentLocked', 'orderIndex', 'updatedAt']);
       allow delete: if isValidId(entryId);
+    }
+
+    // Independent Damage Bet Nickname + Memo Notepad (No PII — open real-time collaboration)
+    match /damageMemos/{memoId} {
+      allow get: if isValidId(memoId);
+      allow list: if existing().roomId == 'main';
+      allow create: if isValidId(memoId) && isValidDamageMemo(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(memoId) && isValidDamageMemo(incoming()) &&
+        incoming().roomId == existing().roomId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'memo', 'orderIndex', 'updatedAt']);
+      allow delete: if isValidId(memoId);
     }
   }
 }
